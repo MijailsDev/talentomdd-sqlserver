@@ -1,0 +1,14 @@
+# Audios de clase (pesados y personales)
+*.mpeg
+*.mp3
+*.m4a
+*.ogg
+
+# SQL Server / editores
+*.bak
+*.mdf
+*.ldf
+.vs/
+.vscode/
+*.user
+Thumbs.db
