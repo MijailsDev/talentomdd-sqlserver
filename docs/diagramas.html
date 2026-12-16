@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagramas TalentoMDD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE work: technical diagrams for a database course, shown to classmates and teacher
+   IDEA a transit authority network map: schemas are lines, tables are stations, a transaction is a trip
+   PICTURE phase 1 access map (role to objects), phase 2 transaction line with a travelling token, phase 3 ER network
+   COLOUR deep green #00463c ground, white, lime-white #e6f5c8; schema lines lime / sky / amber; coral #ff6f59 for DENY and ROLLBACK
+   TYPE Inter Tight 700 + Inter
+   LAYOUT green band with title and the live access map; white bands below for the transaction and the model; stacks under 900px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1d19);--ink:light-dark(#0f2e28,#e6f5c8);--mute:light-dark(#53706a,#9fbcb3);--line:light-dark(#d7e3de,#24413a);--panel:light-dark(#f4f9f2,#102823);--acad:light-dark(#2e9e5b,#9bd86b);--bolsa:light-dark(#0a5cff,#7cc0ff);--aud:light-dark(#b77900,#ffc857);--bad:light-dark(#e5533d,#ff6f59);--tintA:light-dark(#e6f5c8,#173a2a);--tintB:light-dark(#dcecff,#14304d);--tintC:light-dark(#fff0c7,#3a2d0c);--tintX:light-dark(#ffe3de,#4a1f18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px);text-wrap:balance}
+h2{font-size:clamp(26px,3.4vw,38px);text-wrap:balance}
+h3{font-size:18px;letter-spacing:-.01em}
+p{margin:0}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.green{background:#00463c;color:#ffffff}
+.green .lead{color:#e6f5c8}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px 32px;margin-bottom:28px}
+.lead{font-size:17px;max-width:60ch;margin-top:12px}
+nav{display:flex;flex-wrap:wrap;gap:8px}
+nav a{color:#00463c;background:#e6f5c8;text-decoration:none;font-weight:600;padding:8px 14px;border-radius:999px;font-size:15px}
+nav a:hover,nav a:focus-visible{background:#ffffff;outline:none}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 15px Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:999px;cursor:pointer;border:2px solid transparent}
+button:focus-visible,select:focus-visible{outline:3px solid #ffc857;outline-offset:2px}
+.rol{background:transparent;color:#ffffff;border-color:#6f9a8f}
+.rol:hover{border-color:#e6f5c8}
+.rol[aria-pressed=true]{background:#e6f5c8;color:#00463c;border-color:#e6f5c8}
+.ghost{background:transparent;color:#e6f5c8;border-color:transparent;text-decoration:underline;text-underline-offset:3px}
+.g1{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;margin-top:18px;align-items:start}
+.map{border-radius:14px;background:#063b33;padding:8px}
+.map svg{display:block;width:100%;min-width:880px;height:auto}
+.perm{background:#063b33;border-radius:14px;padding:20px}
+.perm h3{color:#ffffff;font-size:22px}
+.perm p{color:#cfe3d9;margin-top:6px;font-size:15px}
+.perm ul{list-style:none;padding:0;margin:14px 0 0}
+.perm li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px;padding:7px 0;border-top:1px solid #1d5a4f;font-size:15px}
+.perm b{font-weight:600}
+.k-ok{color:#c8ef8a}.k-no{color:#ff8a78}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px;color:#cfe3d9;font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.sw{display:inline-block;width:22px;height:0;border-top:3px solid}
+.fade{animation:fade .5s ease both}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .9s cubic-bezier(.6,0,.2,1) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.flow{stroke-dasharray:5 11;animation:flow 1.1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-16}}
+.sec-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 40px;align-items:end;margin-bottom:24px}
+.sec-head p{color:var(--mute);font-size:17px}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:20px}
+.op{background:transparent;color:var(--ink);border-color:var(--line)}
+.op[aria-pressed=true]{background:#00463c;color:#ffffff;border-color:#00463c}
+select{font:500 16px Inter,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}
+.run{background:#ff6f59;color:#ffffff;border-color:#ff6f59}
+.run:hover{background:#e5533d}
+.run[disabled]{opacity:.6;cursor:wait}
+.g2{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:28px;align-items:start}
+.line{list-style:none;margin:0;padding:0;position:relative}
+.line li{position:relative;padding:0 0 22px 44px}
+.line li::before{content:"";position:absolute;left:13px;top:8px;bottom:-8px;width:6px;border-radius:3px;background:var(--line)}
+.line li:last-child::before{display:none}
+.line li::after{content:"";position:absolute;left:4px;top:2px;width:24px;height:24px;border-radius:50%;background:var(--bg);border:5px solid var(--line);box-sizing:border-box}
+.line li.done::before{background:#00463c}
+.line li.done::after{border-color:#00463c;background:#e6f5c8}
+.line li.now::after{border-color:#00463c;background:#00463c;animation:pulse 1s ease-in-out infinite}
+.line li.fail::before,.line li.fail::after{border-color:var(--bad);background:var(--bad)}
+.line li.skip{opacity:.38}
+@keyframes pulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,#2e9e5b 30%,transparent)}}
+.line h3{font-size:17px}
+.line .sub{color:var(--mute);font-size:15px;margin-top:2px}
+code,.mono{font-family:"Cascadia Code",Consolas,ui-monospace,monospace;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--line);font-size:13px;line-height:1.3;transition:background .25s,border-color .25s,color .25s}
+.chip.ok{background:var(--tintA);border-color:var(--acad)}
+.chip.no{background:var(--bad);border-color:var(--bad);color:#fff}
+.chip.w{background:var(--tintB);border-color:var(--bolsa)}
+.chip.t{background:var(--tintC);border-color:var(--aud)}
+.chip.undo{background:var(--tintX);border-color:var(--bad);text-decoration:line-through}
+.board{display:grid;gap:14px}
+.sch{border-radius:12px;padding:12px 14px;border:1.5px solid var(--line)}
+.sch h3{font-size:15px;display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block}
+.tb{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tbl{padding:8px 12px;border-radius:8px;border:1.5px dashed var(--line);font-weight:600;font-size:14px;transition:all .3s}
+.tbl.read{border-style:solid;border-color:var(--bolsa)}
+.tbl.write{background:var(--tintB);border:1.5px solid var(--bolsa)}
+.tbl.trig{background:var(--tintC);border:1.5px solid var(--aud)}
+.tbl.undo{background:var(--tintX);border:1.5px solid var(--bad);text-decoration:line-through}
+.tbl.log{background:var(--aud);border:1.5px solid var(--aud);color:#1c1400}
+.tbl small{display:block;font-weight:500;font-size:12.5px;color:var(--mute)}
+.tbl.log small{color:#3d2a00}
+.console{background:#0b1d19;color:#d9efe4;border-radius:12px;padding:14px 16px;min-height:170px;max-height:260px;overflow:auto}
+.console div{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.console .c-ok{color:#c8ef8a}.console .c-no{color:#ff8a78}.console .c-tr{color:#ffc857}.console .c-dim{color:#7fa197}
+.verdict{margin-top:14px;padding:12px 16px;border-radius:12px;font-weight:600}
+.verdict.ok{background:#00463c;color:#fff}
+.verdict.no{background:var(--bad);color:#fff}
+.g3{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:24px;align-items:start}
+.er{border:1.5px solid var(--line);border-radius:14px}
+.er svg{display:block;width:100%;min-width:860px;height:auto}
+.er text{font-family:Inter,system-ui,sans-serif}
+.qs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.q{background:transparent;color:var(--ink);border-color:var(--line);font-size:14px;min-height:40px;padding:0 14px}
+.q[aria-pressed=true]{background:#00463c;color:#fff;border-color:#00463c}
+.info{border-radius:14px;background:var(--tintA);padding:18px 20px}
+.info h3{font-size:22px}
+.info .tag{display:inline-block;margin-top:6px;font-size:14px;color:var(--mute)}
+.info ul{margin:12px 0 0;padding-left:18px}
+.info li{margin:4px 0}
+.info pre{margin:12px 0 0;padding:12px;border-radius:10px;background:#0b1d19;color:#d9efe4;overflow-x:auto;font-size:13px}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:1px 6px;margin-left:6px;background:var(--bg);border:1px solid var(--line)}
+.foot{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
+.foot a{color:inherit}
+@media(max-width:900px){.g1,.g2,.g3,.sec-head{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.draw{stroke-dashoffset:0}}
+</style>
+</head>
+<body>
+
+<header class="band green" id="fase-1">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>Diagramas de la base TalentoMDD</h1>
+        <p class="lead">Rediseño en SQL Server del portal de empleabilidad de la UNAMAD. Elige un rol y mira por dónde puede pasar y dónde lo detiene un DENY.</p>
+      </div>
+      <nav aria-label="Fases"><a href="#fase-1">Fase 1 · Esquemas y roles</a><a href="#fase-2">Fase 2 · Transacciones</a><a href="#fase-3">Fase 3 · Modelo</a></nav>
+    </div>
+
+    <div class="btns" id="roles" role="group" aria-label="Rol"></div>
+    <div class="g1">
+      <div class="map scroll">
+        <svg id="mapa" viewBox="0 0 1100 570" role="img" aria-label="Mapa de acceso: el rol elegido, sus permisos concedidos en verde y sus denegaciones en coral sobre los tres esquemas"></svg>
+      </div>
+      <aside class="perm" aria-live="polite" id="perm"></aside>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="border-color:#c8ef8a"></i>GRANT: permiso concedido</span>
+      <span><i class="sw" style="border-color:#ff6f59;border-top-style:dashed"></i>DENY: denegación explícita</span>
+      <span><i class="dot" style="background:#ff6f59;width:8px;height:8px"></i>columna con dato sensible</span>
+      <button class="ghost" id="pausa" type="button">Pausar recorrido</button>
+    </div>
+  </div>
+</header>
+
+<section class="band" id="fase-2">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Una transacción guarda todo o no guarda nada</h2>
+      <p>Cada operación crítica recorre esta línea. Si una regla falla, el CATCH hace ROLLBACK de todo lo escrito y deja el error en la auditoría.</p>
+    </div>
+    <div class="ctrl">
+      <div class="btns" id="ops" role="group" aria-label="Operación"></div>
+      <label for="escenario" class="sr" style="font-weight:600">Escenario</label>
+      <select id="escenario"></select>
+      <button class="run" id="ejecutar" type="button">Ejecutar</button>
+    </div>
+    <div class="g2">
+      <ol class="line" id="linea"></ol>
+      <div class="board">
+        <div class="sch" style="border-color:var(--acad)"><h3><i class="dot" style="background:var(--acad)"></i>Academico</h3><div class="tb" id="tbA"></div></div>
+        <div class="sch" style="border-color:var(--bolsa)"><h3><i class="dot" style="background:var(--bolsa)"></i>Bolsa</h3><div class="tb" id="tbB"></div></div>
+        <div class="sch" style="border-color:var(--aud)"><h3><i class="dot" style="background:var(--aud)"></i>Auditoria</h3><div class="tb" id="tbC"></div></div>
+        <div class="console mono" id="consola" aria-live="polite"></div>
+        <div id="veredicto"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="fase-3" style="background:var(--panel)">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Siete tablas cruzan los tres esquemas</h2>
+      <p>Toca una tabla para ver sus relaciones, o una consulta analítica para ver qué tablas recorre. El historial de auditoría es lo que hace posible LAG y el embudo.</p>
+    </div>
+    <div class="qs" id="consultas" role="group" aria-label="Consultas analíticas"></div>
+    <div class="g3">
+      <div class="er scroll">
+        <svg id="er" viewBox="0 0 1100 600" role="img" aria-label="Modelo entidad-relación core: Carrera y Usuario en Academico; Empresa, Oferta, OfertaCarrera y Postulacion en Bolsa; PostulacionHistorial en Auditoria"></svg>
+      </div>
+      <aside class="info" id="info" aria-live="polite"></aside>
+    </div>
+  </div>
+</section>
+
+<footer class="band foot">
+  <div class="wrap">Generado a partir de los scripts <code>sql/02</code> a <code>sql/07</code> del repositorio. Los números de error y las reglas son los de los procedimientos; los datos de la consola son de ejemplo.</div>
+</footer>
+
+<script>
+{
+const NS = 'http://www.w3.org/2000/svg';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
+
+/* Trazo ortogonal con esquinas redondeadas */
+function orth(pts, r = 9) {
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const l1 = Math.hypot(x1 - x0, y1 - y0), l2 = Math.hypot(x2 - x1, y2 - y1);
+    const k = Math.min(r, l1 / 2, l2 / 2);
+    if (!k) { d += ` L${x1},${y1}`; continue; }
+    const ax = x1 - (x1 - x0) / l1 * k, ay = y1 - (y1 - y0) / l1 * k;
+    const bx = x1 + (x2 - x1) / l2 * k, by = y1 + (y2 - y1) / l2 * k;
+    d += ` L${ax},${ay} Q${x1},${y1} ${bx},${by}`;
+  }
+  const z = pts[pts.length - 1];
+  return d + ` L${z[0]},${z[1]}`;
+}
+
+/* ================= FASE 1 · mapa de acceso ================= */
+const COLS = {
+  A: {x: 60, name: 'Academico', fill: '#c8ef8a', rows: [
+    {id: 'cat', t: 'Facultad · Carrera · Habilidad'}, {id: 'usr', t: 'Usuario'},
+    {id: 'clave', t: 'ClaveHash', s: 1}, {id: 'pers', t: 'Telefono · CvRuta · Código', s: 1},
+    {id: 'rolc', t: 'Rol · Correo · Activo', s: 1}, {id: 'vdir', t: 'vDirectorio (vista)'}]},
+  B: {x: 415, name: 'Bolsa', fill: '#8fd3ff', rows: [
+    {id: 'vpub', t: 'vOfertaPublica · vEmpresaPublica'}, {id: 'emp', t: 'Empresa'},
+    {id: 'ruc', t: 'Ruc · contacto privado', s: 1}, {id: 'est', t: 'Estado · NotaRevision', s: 1},
+    {id: 'ofe', t: 'Oferta'}, {id: 'dest', t: 'Destacada', s: 1}, {id: 'pos', t: 'Postulacion'},
+    {id: 'sp1', t: 'usp_Postular'}, {id: 'sp2', t: 'usp_CambiarEstadoPostulacion'}, {id: 'sp3', t: 'usp_VerificarEmpresa'}]},
+  C: {x: 770, name: 'Auditoria', fill: '#ffc857', rows: [
+    {id: 'h1', t: 'PostulacionHistorial'}, {id: 'h2', t: 'EmpresaHistorial'},
+    {id: 'h3', t: 'UsuarioRolHistorial'}, {id: 'h4', t: 'ErrorTransaccion'}]}
+};
+const CW = 315, HY = 100, HH = 36, RY = 146, RH = 32, RG = 40;
+
+const ROLES = [
+  {id: 'estudiante', n: 'rol_estudiante', d: 'Estudiantes y egresados. Ven ofertas y la comunidad, y postulan solo a través del procedimiento.',
+   p: {cat: ['SELECT'], vdir: ['SELECT'], vpub: ['SELECT'], sp1: ['EXECUTE'], clave: [, 'SELECT · UPDATE'], pers: [, 'SELECT'], rolc: [, 'UPDATE'], ruc: [, 'SELECT'], pos: [, 'INSERT · UPDATE · DELETE'], sp2: [, 'EXECUTE'], sp3: [, 'EXECUTE'], C: [, 'todo']}},
+  {id: 'docente', n: 'rol_docente', d: 'Docentes. Consultan ofertas, empresas y el directorio, pero no participan en los procesos de selección.',
+   p: {cat: ['SELECT'], vdir: ['SELECT'], vpub: ['SELECT'], clave: [, 'SELECT · UPDATE'], pers: [, 'SELECT'], rolc: [, 'UPDATE'], ruc: [, 'SELECT'], pos: [, 'todo'], sp1: [, 'EXECUTE'], sp2: [, 'EXECUTE'], sp3: [, 'EXECUTE'], C: [, 'todo']}},
+  {id: 'empresa', n: 'rol_empresa', d: 'Representante de una empresa. Evalúa a sus postulantes; no puede autoverificarse ni destacar sus ofertas.',
+   p: {cat: ['SELECT'], vpub: ['SELECT'], sp2: ['EXECUTE'], clave: [, 'SELECT · UPDATE'], pers: [, 'SELECT'], rolc: [, 'UPDATE'], est: [, 'UPDATE'], dest: [, 'UPDATE'], pos: [, 'INSERT · UPDATE · DELETE'], sp1: [, 'EXECUTE'], sp3: [, 'EXECUTE'], C: [, 'todo']}},
+  {id: 'admin', n: 'rol_admin', d: 'Oficina de Empleabilidad. Gestiona Academico y Bolsa y lee la auditoría, pero no puede alterarla ni ver contraseñas.',
+   p: {A: ['CRUD · EXECUTE'], B: ['CRUD · EXECUTE'], C: ['SELECT', 'escribir · ALTER'], clave: [, 'SELECT · UPDATE']}},
+  {id: 'auditor', n: 'rol_auditor', d: 'Control interno. Solo lectura: revisa la auditoría y la cruza con postulaciones y ofertas.',
+   p: {C: ['SELECT', 'escribir · ALTER'], cat: ['SELECT'], vpub: ['SELECT'], ofe: ['SELECT'], pos: ['SELECT'], clave: [, 'SELECT · UPDATE'], pers: [, 'SELECT'], A: [, 'escribir · EXECUTE'], B: [, 'escribir · EXECUTE']}}
+];
+const NAME = {A: 'esquema Academico', B: 'esquema Bolsa', C: 'esquema Auditoria'};
+for (const k in COLS) for (const r of COLS[k].rows) NAME[r.id] = r.t;
+
+function port(id) {
+  for (const k in COLS) {
+    const c = COLS[k];
+    if (k === id) return {x: c.x, y: HY + HH / 2, col: c};
+    const i = c.rows.findIndex(r => r.id === id);
+    if (i >= 0) return {x: c.x + (c.rows[i].s ? 14 : 0), y: RY + i * RG + RH / 2, col: c};
+  }
+}
+
+const mapa = document.getElementById('mapa');
+const perm = document.getElementById('perm');
+let rolActual = 0, auto = !reduce, timer = null;
+
+function drawMapa() {
+  const R = ROLES[rolActual];
+  let lines = '', cols = '';
+  Object.entries(R.p).forEach(([id, [ok, no]], n) => {
+    const pt = port(id);
+    if (ok) {
+      const lx = pt.col.x - 20, path = orth([[40, 54], [40, 70], [lx, 70], [lx, pt.y], [pt.x - 4, pt.y]]);
+      lines += `<path d="${path}" fill="none" stroke="#c8ef8a" stroke-width="3.5" pathLength="1" class="draw" style="animation-delay:${n * 40}ms"/>`;
+      lines += `<path d="${path}" fill="none" stroke="#00463c" stroke-width="2" class="flow" opacity=".55"/>`;
+      lines += `<circle cx="${pt.x - 4}" cy="${pt.y}" r="5" fill="#c8ef8a" class="fade" style="animation-delay:.6s"/>`;
+    }
+    if (no) {
+      const lx = pt.col.x - 9, py = pt.y + (ok ? 6 : 0), path = orth([[52, 54], [52, 82], [lx, 82], [lx, py], [pt.x - 4, py]]);
+      lines += `<path d="${path}" fill="none" stroke="#ff6f59" stroke-width="2.5" stroke-dasharray="7 5" class="fade" style="animation-delay:${200 + n * 40}ms"/>`;
+      lines += `<g class="fade" style="animation-delay:.7s" stroke="#ff6f59" stroke-width="3" stroke-linecap="round"><path d="M${pt.x - 9},${py - 5} l10,10 M${pt.x + 1},${py - 5} l-10,10"/></g>`;
+    }
+  });
+  for (const k in COLS) {
+    const c = COLS[k], st = R.p[k];
+    cols += `<rect x="${c.x}" y="${HY}" width="${CW}" height="${HH}" rx="8" fill="${c.fill}"/>`;
+    cols += `<text x="${c.x + 14}" y="${HY + 23}" font-size="16" font-weight="700" fill="#06231d" font-family="Inter Tight,Inter,sans-serif">${c.name}</text>`;
+    if (st) cols += `<text x="${c.x + CW - 12}" y="${HY + 23}" text-anchor="end" font-size="13" font-weight="600" fill="#06231d">${esc([st[0] && '✓ ' + st[0], st[1] && '✕ ' + st[1]].filter(Boolean).join('  '))}</text>`;
+    c.rows.forEach((r, i) => {
+      const y = RY + i * RG, x = c.x + (r.s ? 14 : 0), w = CW - (r.s ? 14 : 0), s = R.p[r.id];
+      const fill = s ? (s[0] ? 'rgba(200,239,138,.2)' : 'rgba(255,111,89,.2)') : 'rgba(255,255,255,.05)';
+      const stroke = s ? (s[0] ? '#c8ef8a' : '#ff6f59') : 'rgba(255,255,255,.16)';
+      cols += `<rect x="${x}" y="${y}" width="${w}" height="${RH}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="${s ? 1.6 : 1}"/>`;
+      if (r.s) cols += `<circle cx="${x + 12}" cy="${y + RH / 2}" r="4" fill="#ff6f59"/>`;
+      cols += `<text x="${x + (r.s ? 24 : 12)}" y="${y + 21}" font-size="13.5" fill="${r.s ? '#e6f5c8' : '#ffffff'}" font-weight="${r.s ? 400 : 600}">${esc(r.t)}</text>`;
+      if (s) cols += `<text x="${x + w - 10}" y="${y + 21}" text-anchor="end" font-size="12.5" font-weight="600" fill="${s[0] ? '#c8ef8a' : '#ff9a8a'}">${esc(s[0] ? '✓ ' + s[0] : '✕ ' + s[1])}</text>`;
+    });
+  }
+  const badge = `<rect x="20" y="16" width="${R.n.length * 9.6 + 40}" height="38" rx="19" fill="#ffffff"/><circle cx="40" cy="35" r="7" fill="#00463c"/><text x="56" y="41" font-size="16" font-weight="700" fill="#00463c" font-family="Inter Tight,Inter,sans-serif">${esc(R.n)}</text>`;
+  mapa.innerHTML = lines + cols + badge;
+
+  const okL = [], noL = [];
+  for (const [id, [ok, no]] of Object.entries(R.p)) {
+    if (ok) okL.push(`<li><span class="k-ok">✓</span><span><b>${esc(ok)}</b> en ${esc(NAME[id])}</span></li>`);
+    if (no) noL.push(`<li><span class="k-no">✕</span><span><b>DENY ${esc(no)}</b> en ${esc(NAME[id])}</span></li>`);
+  }
+  perm.innerHTML = `<h3>${esc(R.n)}</h3><p>${esc(R.d)}</p><ul>${okL.join('')}${noL.join('')}</ul>`;
+  document.querySelectorAll('.rol').forEach((b, i) => b.setAttribute('aria-pressed', i === rolActual));
+}
+
+document.getElementById('roles').innerHTML = ROLES.map((r, i) => `<button class="rol" type="button" data-i="${i}" aria-pressed="false">${esc(r.n.replace('rol_', ''))}</button>`).join('');
+document.getElementById('roles').addEventListener('click', e => {
+  const b = e.target.closest('.rol'); if (!b) return;
+  rolActual = +b.dataset.i; pararRecorrido(); drawMapa();
+});
+const pausa = document.getElementById('pausa');
+function pararRecorrido() { auto = false; clearInterval(timer); pausa.textContent = 'Reanudar recorrido'; }
+function iniciarRecorrido() {
+  auto = true; pausa.textContent = 'Pausar recorrido';
+  clearInterval(timer);
+  timer = setInterval(() => { rolActual = (rolActual + 1) % ROLES.length; drawMapa(); }, 5200);
+}
+pausa.addEventListener('click', () => auto ? pararRecorrido() : iniciarRecorrido());
+drawMapa();
+if (auto) iniciarRecorrido(); else pausa.hidden = true;
+
+/* ================= FASE 2 · simulador de transacciones ================= */
+const OPS = {
+  postular: {n: 'Postular', proc: 'Bolsa.usp_Postular', call: 'EXEC Bolsa.usp_Postular @EstudianteId = 54, @OfertaId = 3;',
+    lock: ['B:Oferta', 'A:Usuario'], lockTxt: 'Bolsa.Oferta WITH (UPDLOCK, HOLDLOCK)',
+    rules: [['50101', 'Cuenta activa', 'El usuario no existe o su cuenta está inactiva.'], ['50102', 'Estudiante o egresado', 'Solo estudiantes y egresados pueden postular.'],
+      ['50103', 'Tiene CV', 'Sube tu CV en PDF antes de postular.'], ['50104', 'La oferta existe', 'La oferta no existe.'],
+      ['50105', 'Oferta activa y empresa verificada', 'La oferta no está disponible.'], ['50106', 'Dentro del plazo', 'La convocatoria ya cerró.'],
+      ['50107', 'Solo egresados', 'Esta oferta es solo para egresados.'], ['50108', 'Ciclo mínimo', 'La oferta pide estar al menos en el ciclo 6.'],
+      ['50109', 'Carrera de la oferta', 'La oferta no está dirigida a tu carrera.'], ['50110', 'Quedan vacantes', 'Las vacantes de esta oferta ya están cubiertas.'],
+      ['50111', 'No postuló antes', 'Ya postulaste a esta oferta.']],
+    writes: [['B:Postulacion', 'INSERT', 'INSERT INTO Bolsa.Postulacion (OfertaId, EstudianteId, …)'], ['C:PostulacionHistorial', 'trigger', 'trg_Postulacion_Historial → «Postulación enviada»'],
+      ['B:Notificacion', 'INSERT', 'INSERT INTO Bolsa.Notificacion → aviso a la empresa']]},
+  estado: {n: 'Aceptar postulante', proc: 'Bolsa.usp_CambiarEstadoPostulacion', call: "EXEC Bolsa.usp_CambiarEstadoPostulacion @ActorId = 3, @PostulacionId = 80, @NuevoEstado = 'aceptado';",
+    lock: ['B:Postulacion', 'B:Oferta', 'A:Usuario'], lockTxt: 'Bolsa.Postulacion y Bolsa.Oferta WITH (UPDLOCK, HOLDLOCK)',
+    rules: [['50201', 'Estado válido', 'Estado no válido.'], ['50202', 'La postulación existe', 'La postulación no existe.'],
+      ['50203', 'Es la empresa dueña o un admin', 'Solo la empresa dueña de la oferta o un administrador pueden cambiar esta postulación.'],
+      ['50204', 'Empresa verificada', 'La empresa no está verificada.'], ['50205', 'Postulación abierta', 'La postulación ya está cerrada y no puede cambiar.'],
+      ['50206', 'No retrocede', 'El proceso no puede retroceder ni repetir un estado.'], ['50207', 'Pasó por entrevista', 'Solo se acepta a quien pasó por la entrevista.'],
+      ['50208', 'Rechazo con motivo', 'Indica el motivo del rechazo.'], ['50209', 'Quedan vacantes', 'Las vacantes de esta oferta ya están cubiertas.']],
+    writes: [['B:Postulacion', 'UPDATE', "UPDATE Bolsa.Postulacion SET Estado = 'aceptado'"], ['C:PostulacionHistorial', 'trigger', 'trg_Postulacion_Historial → entrevista → aceptado'],
+      ['B:Notificacion', 'INSERT', 'INSERT INTO Bolsa.Notificacion → «¡Fuiste aceptado/a!»'], ['B:Empresa', 'UPDATE', 'UPDATE Bolsa.Empresa SET PracticantesHistoricos += 1'],
+      ['B:Oferta', 'UPDATE', 'UPDATE Bolsa.Oferta SET Activa = 0  -- última vacante'], ['B:Postulacion', 'UPDATE', "UPDATE demás postulaciones SET Estado = 'rechazado'  -- 4 filas"],
+      ['C:PostulacionHistorial', 'trigger', 'trg_Postulacion_Historial → 4 eventos «Vacantes cubiertas»']]},
+  verificar: {n: 'Verificar empresa', proc: 'Bolsa.usp_VerificarEmpresa', call: "EXEC Bolsa.usp_VerificarEmpresa @AdminId = 1, @EmpresaId = 5, @NuevoEstado = 'verificada';",
+    lock: ['B:Empresa', 'A:Usuario'], lockTxt: 'Bolsa.Empresa WITH (UPDLOCK, HOLDLOCK)',
+    rules: [['50301', 'Estado válido', 'Estado no válido.'], ['50302', 'Es un admin activo', 'Solo un administrador de la Oficina de Empleabilidad puede verificar empresas.'],
+      ['50303', 'La empresa existe', 'La empresa no existe.'], ['50304', 'El estado cambia', 'La empresa ya tiene ese estado.'],
+      ['50305', 'RUC válido (SUNAT)', 'No se puede verificar: el RUC no es válido (prefijo o dígito verificador).'], ['50306', 'Rechazo con motivo', 'Indica el motivo del rechazo.']],
+    writes: [['B:Empresa', 'UPDATE', "UPDATE Bolsa.Empresa SET Estado = 'verificada'"], ['C:EmpresaHistorial', 'trigger', 'trg_Empresa_Historial → estado, por el admin 1'],
+      ['B:Notificacion', 'INSERT', 'INSERT INTO Bolsa.Notificacion → «¡Tu empresa fue verificada!»']]}
+};
+const TABLAS = {A: ['Usuario'], B: ['Empresa', 'Oferta', 'Postulacion', 'Notificacion'], C: ['PostulacionHistorial', 'EmpresaHistorial', 'ErrorTransaccion']};
+let opActual = 'postular', corriendo = false;
+
+const $ops = document.getElementById('ops'), $esc = document.getElementById('escenario');
+const $linea = document.getElementById('linea'), $con = document.getElementById('consola'), $ver = document.getElementById('veredicto');
+$ops.innerHTML = Object.entries(OPS).map(([k, o]) => `<button class="op" type="button" data-k="${k}" aria-pressed="false">${esc(o.n)}</button>`).join('');
+
+function pintarEscenarios() {
+  const o = OPS[opActual];
+  $esc.innerHTML = `<option value="ok">Todo correcto: COMMIT</option>` +
+    o.rules.map(r => `<option value="${r[0]}">Falla ${r[0]}: ${esc(r[1])}</option>`).join('') +
+    `<option value="1205">Error al escribir: interbloqueo 1205</option>`;
+  document.querySelectorAll('.op').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === opActual));
+}
+function tabla(clave) { return document.querySelector(`.tbl[data-t="${clave}"]`); }
+function pintarTablero() {
+  for (const k in TABLAS) document.getElementById('tb' + k).innerHTML = TABLAS[k].map(t => `<div class="tbl" data-t="${k}:${t}">${t}<small>sin tocar</small></div>`).join('');
+}
+function marcar(clave, cls, nota) { const el = tabla(clave); if (!el) return; el.className = 'tbl ' + cls; el.querySelector('small').textContent = nota; }
+function log(txt, cls = '') { const d = document.createElement('div'); d.className = cls; d.textContent = txt; $con.appendChild(d); $con.scrollTop = $con.scrollHeight; }
+
+function pintarLinea() {
+  const o = OPS[opActual];
+  $linea.innerHTML = `
+    <li data-s="exec"><h3>Llamada</h3><div class="sub mono">${esc(o.call)}</div></li>
+    <li data-s="begin"><h3>BEGIN TRANSACTION</h3><div class="sub">Lee y bloquea ${esc(o.lockTxt)}</div></li>
+    <li data-s="rules"><h3>Validar ${o.rules.length} reglas</h3><div class="chips">${o.rules.map(r => `<span class="chip" data-r="${r[0]}">${r[0]} · ${esc(r[1])}</span>`).join('')}</div></li>
+    <li data-s="writes"><h3>Escribir en ${new Set(o.writes.map(w => w[0])).size} tablas</h3><div class="chips">${o.writes.map((w, i) => `<span class="chip" data-w="${i}">${esc(w[0].split(':')[1])} · ${esc(w[1])}</span>`).join('')}</div></li>
+    <li data-s="end"><h3 id="finT">COMMIT</h3><div class="sub" id="finS">Todo se confirma a la vez.</div></li>`;
+}
+function paso(s, cls) { const li = $linea.querySelector(`[data-s="${s}"]`); li.className = cls; }
+
+async function ejecutar() {
+  if (corriendo) return;
+  corriendo = true; document.getElementById('ejecutar').disabled = true;
+  const o = OPS[opActual], falla = $esc.value;
+  pintarLinea(); pintarTablero(); $con.textContent = ''; $ver.innerHTML = '';
+  ['exec', 'begin', 'rules', 'writes', 'end'].forEach(s => paso(s, 'skip'));
+  const escritas = [];
+
+  paso('exec', 'now'); log('SET XACT_ABORT ON;  BEGIN TRY', 'c-dim'); log(o.call); await sleep(600); paso('exec', 'done');
+  paso('begin', 'now'); log('BEGIN TRANSACTION;', 'c-ok');
+  for (const t of o.lock) { marcar(t, 'read', 'leída y bloqueada'); await sleep(250); }
+  log(`SELECT … FROM ${o.lockTxt};`, 'c-dim'); await sleep(400); paso('begin', 'done');
+
+  paso('rules', 'now');
+  let error = null;
+  for (const r of o.rules) {
+    await sleep(170);
+    const chip = $linea.querySelector(`[data-r="${r[0]}"]`);
+    if (falla === r[0]) { chip.className = 'chip no'; error = r; break; }
+    chip.className = 'chip ok';
+  }
+  if (error) {
+    paso('rules', 'fail'); log(`THROW ${error[0]}, N'${error[2]}', 1;`, 'c-no');
+  } else {
+    paso('rules', 'done'); paso('writes', 'now');
+    for (let i = 0; i < o.writes.length; i++) {
+      const w = o.writes[i];
+      if (falla === '1205' && i === Math.min(2, o.writes.length - 1)) { error = ['1205', 'Interbloqueo', 'Transaction was deadlocked on lock resources with another process and has been chosen as the deadlock victim.']; break; }
+      await sleep(420);
+      const trig = w[1] === 'trigger';
+      $linea.querySelector(`[data-w="${i}"]`).className = 'chip ' + (trig ? 't' : 'w');
+      marcar(w[0], trig ? 'trig' : 'write', trig ? 'fila insertada por trigger' : w[1]);
+      escritas.push(w[0]);
+      log(w[2], trig ? 'c-tr' : '');
+    }
+    if (error) { paso('writes', 'fail'); log(`Msg ${error[0]}: ${error[2]}`, 'c-no'); }
+    else paso('writes', 'done');
+  }
+  await sleep(450);
+  paso('end', error ? 'fail' : 'now');
+  if (!error) {
+    document.getElementById('finT').textContent = 'COMMIT';
+    log('COMMIT TRANSACTION;', 'c-ok'); await sleep(300); paso('end', 'done');
+    $ver.innerHTML = `<div class="verdict ok">Confirmado: ${escritas.length} escrituras en ${new Set(escritas).size} tablas, todas juntas.</div>`;
+  } else {
+    document.getElementById('finT').textContent = 'BEGIN CATCH → ROLLBACK';
+    document.getElementById('finS').textContent = `Se deshacen ${escritas.length} escrituras y el error queda en Auditoria.ErrorTransaccion.`;
+    log('BEGIN CATCH', 'c-dim'); log('ROLLBACK TRANSACTION;', 'c-no');
+    for (const t of [...new Set(escritas)]) { marcar(t, 'undo', 'deshecha por ROLLBACK'); await sleep(260); }
+    for (const t of o.lock) if (!escritas.includes(t)) marcar(t, '', 'bloqueo liberado');
+    await sleep(300);
+    marcar('C:ErrorTransaccion', 'log', `error ${error[0]} registrado`);
+    log(`EXEC Auditoria.usp_RegistrarError @Procedimiento = N'${o.proc}';`, 'c-tr');
+    log('THROW;  -- la aplicación recibe el mensaje original', 'c-no');
+    $ver.innerHTML = `<div class="verdict no">ROLLBACK ${esc(error[0])}: ${esc(error[2])}</div>`;
+  }
+  corriendo = false; document.getElementById('ejecutar').disabled = false;
+}
+$ops.addEventListener('click', e => { const b = e.target.closest('.op'); if (!b || corriendo) return; opActual = b.dataset.k; pintarEscenarios(); ejecutar(); });
+$esc.addEventListener('change', ejecutar);
+document.getElementById('ejecutar').addEventListener('click', ejecutar);
+pintarEscenarios(); pintarLinea(); pintarTablero(); ejecutar();
+
+/* ================= FASE 3 · modelo entidad-relación ================= */
+const TW = 200, TH = 36, TR = 22;
+const T = {
+  car: {s: 'A', n: 'Carrera', x: 40, y: 120, c: [['CarreraId', 'PK'], ['FacultadId', 'FK'], ['Codigo', 'UK'], ['Nombre', '']]},
+  usr: {s: 'A', n: 'Usuario', x: 40, y: 330, c: [['UsuarioId', 'PK'], ['Rol', ''], ['Correo', 'UK'], ['CarreraId', 'FK'], ['Ciclo', ''], ['CvRuta', '!']]},
+  emp: {s: 'B', n: 'Empresa', x: 330, y: 120, c: [['EmpresaId', 'PK'], ['PropietarioId', 'FK'], ['Estado', ''], ['Ruc', 'UK'], ['PracticantesHistoricos', '']]},
+  ofe: {s: 'B', n: 'Oferta', x: 330, y: 330, c: [['OfertaId', 'PK'], ['EmpresaId', 'FK'], ['Tipo', ''], ['Vacantes', ''], ['FechaLimite', ''], ['Activa', '']]},
+  oc:  {s: 'B', n: 'OfertaCarrera', x: 610, y: 120, c: [['OfertaId', 'PK FK'], ['CarreraId', 'PK FK']]},
+  pos: {s: 'B', n: 'Postulacion', x: 610, y: 330, c: [['PostulacionId', 'PK'], ['OfertaId', 'FK'], ['EstudianteId', 'FK'], ['Estado', ''], ['CreadoEn', '']]},
+  ph:  {s: 'C', n: 'PostulacionHistorial', x: 870, y: 330, c: [['HistorialId', 'PK'], ['PostulacionId', 'FK'], ['EstadoAnterior', ''], ['EstadoNuevo', ''], ['UsuarioAppId', ''], ['FechaHora', '']]}
+};
+for (const k in T) T[k].h = TH + T[k].c.length * TR + 8;
+const SCH = {A: {n: 'Academico', x: 20, w: 250, v: '--acad', t: '--tintA'}, B: {n: 'Bolsa', x: 300, w: 540, v: '--bolsa', t: '--tintB'}, C: {n: 'Auditoria', x: 855, w: 230, v: '--aud', t: '--tintC'}};
+const yAt = (k, i) => T[k].y + TH + i * TR + TR / 2 + 2;
+const E = [
+  {a: 'car', b: 'usr', l: 'CarreraId', p: () => [[140, T.car.y + T.car.h], [140, T.usr.y]], lx: 150, ly: (T.car.y + T.car.h + T.usr.y) / 2},
+  {a: 'car', b: 'oc', l: 'CarreraId', p: () => [[200, T.car.y], [200, 88], [690, 88], [690, T.oc.y]], lx: 445, ly: 82},
+  {a: 'usr', b: 'emp', l: 'PropietarioId', p: () => [[T.usr.x + TW, yAt('usr', 0)], [285, yAt('usr', 0)], [285, yAt('emp', 1)], [T.emp.x, yAt('emp', 1)]], lx: 291, ly: 262},
+  {a: 'usr', b: 'pos', l: 'EstudianteId', p: () => [[140, T.usr.y + T.usr.h], [140, 572], [710, 572], [710, T.pos.y + T.pos.h]], lx: 425, ly: 566},
+  {a: 'emp', b: 'ofe', l: 'EmpresaId', p: () => [[430, T.emp.y + T.emp.h], [430, T.ofe.y]], lx: 440, ly: (T.emp.y + T.emp.h + T.ofe.y) / 2},
+  {a: 'ofe', b: 'oc', l: 'OfertaId', p: () => [[T.ofe.x + TW, yAt('ofe', 0)], [575, yAt('ofe', 0)], [575, yAt('oc', 0)], [T.oc.x, yAt('oc', 0)]], lx: 581, ly: 262},
+  {a: 'ofe', b: 'pos', l: 'OfertaId', p: () => [[T.ofe.x + TW, yAt('pos', 1)], [T.pos.x, yAt('pos', 1)]], lx: 570, ly: yAt('pos', 1) - 8},
+  {a: 'pos', b: 'ph', l: 'PostulacionId', p: () => [[T.pos.x + TW, yAt('ph', 1)], [T.ph.x, yAt('ph', 1)]], lx: 835, ly: yAt('ph', 1) - 8}
+];
+const Q = [
+  {n: 'Ranking de empresas', f: 'CTE + RANK() + SUM() OVER ()', t: ['emp', 'ofe', 'pos'], sql: 'RANK() OVER (ORDER BY Postulaciones DESC) AS Puesto'},
+  {n: 'Tiempo entre etapas', f: 'LAG() sobre la auditoría', t: ['ph', 'pos', 'ofe', 'emp'], sql: 'LAG(h.FechaHora) OVER (PARTITION BY h.PostulacionId\n                    ORDER BY h.FechaHora) AS FechaPrevia'},
+  {n: 'Acumulado por mes', f: 'SUM() OVER (ROWS UNBOUNDED PRECEDING) + LAG()', t: ['pos'], sql: 'SUM(Postulaciones) OVER (ORDER BY Mes\n    ROWS UNBOUNDED PRECEDING) AS Acumulado'},
+  {n: 'Embudo por carrera', f: 'Dos CTE + DENSE_RANK()', t: ['ph', 'pos', 'usr', 'car'], sql: 'DENSE_RANK() OVER (ORDER BY 1.0 * Aceptados / Postularon DESC)'},
+  {n: 'Top 2 por carrera', f: 'ROW_NUMBER() OVER (PARTITION BY carrera)', t: ['oc', 'car', 'ofe', 'emp', 'pos'], sql: 'ROW_NUMBER() OVER (PARTITION BY c.CarreraId\n    ORDER BY COUNT(p.PostulacionId) DESC) AS Puesto'},
+  {n: 'Cuartiles de actividad', f: 'NTILE(4)', t: ['usr', 'car', 'pos'], sql: 'NTILE(4) OVER (ORDER BY Postulaciones DESC) AS Cuartil'},
+  {n: 'Red en 3 saltos', f: 'CTE recursiva (usa Academico.Conexion, fuera del core)', t: ['usr', 'car'], sql: 'WITH Red AS (… UNION ALL\n  SELECT … FROM Red JOIN Academico.Conexion …)'}
+];
+const er = document.getElementById('er'), info = document.getElementById('info');
+let sel = {q: 1};
+
+function activos() {
+  if (sel.q != null) return new Set(Q[sel.q].t);
+  const s = new Set([sel.t]);
+  E.forEach(e => { if (e.a === sel.t) s.add(e.b); if (e.b === sel.t) s.add(e.a); });
+  return s;
+}
+function edgeOn(e, act) { return sel.q != null ? act.has(e.a) && act.has(e.b) : (e.a === sel.t || e.b === sel.t); }
+
+function drawER() {
+  const act = activos();
+  let g = `<defs>
+    <marker id="uno" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M2,1 V11" stroke="context-stroke" stroke-width="2"/></marker>
+    <marker id="muchos" viewBox="0 0 14 14" refX="13" refY="7" markerWidth="14" markerHeight="14" orient="auto"><path d="M13,7 L1,1 M13,7 L1,7 M13,7 L1,13" stroke="context-stroke" stroke-width="1.8" fill="none"/></marker></defs>`;
+  for (const k in SCH) {
+    const s = SCH[k];
+    g += `<rect x="${s.x}" y="20" width="${s.w}" height="560" rx="16" fill="var(${s.t})" opacity=".55"/>`;
+    g += `<text x="${s.x + 16}" y="50" font-size="17" font-weight="700" fill="var(${s.v})" font-family="Inter Tight,Inter,sans-serif">${s.n}</text>`;
+  }
+  for (const e of E) {
+    const on = edgeOn(e, act), d = orth(e.p(), 10);
+    g += `<path d="${d}" fill="none" stroke="${on ? 'var(--ink)' : 'var(--mute)'}" stroke-width="${on ? 2.6 : 1.6}" opacity="${on ? 1 : .35}" marker-start="url(#uno)" marker-end="url(#muchos)"/>`;
+    if (on) g += `<path d="${d}" fill="none" stroke="#ff6f59" stroke-width="2.6" class="flow"/>`;
+    g += `<text x="${e.lx}" y="${e.ly}" font-size="12.5" font-weight="600" fill="var(--ink)" opacity="${on ? 1 : .45}" style="paint-order:stroke;stroke:var(--bg);stroke-width:4px">${e.l}</text>`;
+  }
+  for (const k in T) {
+    const t = T[k], on = act.has(k), col = `var(${SCH[t.s].v})`;
+    g += `<g data-t="${k}" tabindex="0" role="button" aria-label="Tabla ${t.n}" style="cursor:pointer;opacity:${on ? 1 : .4};transition:opacity .3s">`;
+    g += `<rect x="${t.x}" y="${t.y}" width="${TW}" height="${t.h}" rx="10" fill="var(--bg)" stroke="${col}" stroke-width="${on ? 3 : 1.5}"/>`;
+    g += `<path d="M${t.x},${t.y + TH} V${t.y + 10} Q${t.x},${t.y} ${t.x + 10},${t.y} H${t.x + TW - 10} Q${t.x + TW},${t.y} ${t.x + TW},${t.y + 10} V${t.y + TH} Z" fill="${col}"/>`;
+    g += `<text x="${t.x + 12}" y="${t.y + 24}" font-size="15" font-weight="700" fill="${t.s === 'A' || t.s === 'C' ? '#06231d' : '#ffffff'}" font-family="Inter Tight,Inter,sans-serif">${t.n}</text>`;
+    t.c.forEach(([c, b], i) => {
+      const y = t.y + TH + 4 + i * TR + 15;
+      g += `<text x="${t.x + 12}" y="${y}" font-size="13" fill="var(--ink)" font-weight="${b.includes('PK') ? 700 : 400}">${c}</text>`;
+      if (b) g += `<text x="${t.x + TW - 10}" y="${y}" text-anchor="end" font-size="11.5" font-weight="600" fill="${b === '!' ? 'var(--bad)' : 'var(--mute)'}">${b === '!' ? 'sensible' : b}</text>`;
+    });
+    g += `</g>`;
+  }
+  er.innerHTML = g;
+
+  if (sel.q != null) {
+    const q = Q[sel.q];
+    info.innerHTML = `<h3>${esc(q.n)}</h3><span class="tag">${esc(q.f)}</span><ul>${q.t.map(k => `<li>${esc(SCH[T[k].s].n)}.<b>${esc(T[k].n)}</b></li>`).join('')}</ul><pre>${esc(q.sql)}</pre>`;
+  } else {
+    const t = T[sel.t], rel = E.filter(e => e.a === sel.t || e.b === sel.t);
+    const usa = Q.map((q, i) => q.t.includes(sel.t) ? `${i + 1}. ${q.n}` : '').filter(Boolean);
+    info.innerHTML = `<h3>${esc(SCH[t.s].n)}.${esc(t.n)}</h3>
+      <ul>${t.c.map(([c, b]) => `<li>${esc(c)}${b ? `<span class="badge">${esc(b === '!' ? 'sensible' : b)}</span>` : ''}</li>`).join('')}</ul>
+      <p style="margin-top:12px"><b>Relaciones</b></p><ul>${rel.map(e => `<li>${esc(T[e.a].n)} 1 — N ${esc(T[e.b].n)} por <code>${esc(e.l)}</code></li>`).join('')}</ul>
+      <p style="margin-top:12px"><b>Consultas que la usan</b></p><ul>${usa.length ? usa.map(u => `<li>${esc(u)}</li>`).join('') : '<li>Ninguna del archivo 07</li>'}</ul>`;
+  }
+  document.querySelectorAll('.q').forEach((b, i) => b.setAttribute('aria-pressed', sel.q === i));
+}
+document.getElementById('consultas').innerHTML = Q.map((q, i) => `<button class="q" type="button" data-i="${i}" aria-pressed="false">${i + 1}. ${esc(q.n)}</button>`).join('');
+document.getElementById('consultas').addEventListener('click', e => { const b = e.target.closest('.q'); if (b) { sel = {q: +b.dataset.i}; drawER(); } });
+const elegirTabla = e => { const g = e.target.closest('[data-t]'); if (g) { sel = {t: g.dataset.t}; drawER(); er.querySelector(`[data-t="${sel.t}"]`)?.focus({preventScroll: true}); } };
+er.addEventListener('click', elegirTabla);
+er.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegirTabla(e); } });
+drawER();
+}
+</script>
+</body>
+</html>
