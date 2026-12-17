@@ -12,3 +12,7 @@
 .vscode/
 *.user
 Thumbs.db
+
+# Interfaz web (archivos generados)
+bin/
+obj/
