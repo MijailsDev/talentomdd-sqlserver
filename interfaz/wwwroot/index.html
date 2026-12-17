@@ -8,42 +8,69 @@
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-<header>
-  <div class="marca">
-    <h1>TalentoMDD</h1>
-    <p>Prácticas y empleo para estudiantes y egresados de la UNAMAD</p>
-  </div>
-  <div class="conexion">
-    <span id="conexion" role="status">Conectando con la base…</span>
+<a class="salto" href="#vista" data-salto>Ir al contenido</a>
+<div id="progreso" hidden></div>
+
+<aside class="menu">
+  <p class="marca"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#e6f5c8"/><path d="M8 9h16v4h-6v11h-4V13H8z" fill="#00463c"/></svg>TalentoMDD</p>
+  <nav id="navegacion" aria-label="Pantallas"></nav>
+  <div class="pie">
+    <p id="conexion" role="status">Conectando…</p>
     <button id="restaurar" class="claro">Restaurar datos</button>
   </div>
-  <nav id="pestanas" aria-label="Pantallas"></nav>
-</header>
+</aside>
 
-<main>
-  <section id="vista"></section>
-  <aside id="panel" aria-label="Lo que pasó en la base de datos">
-    <h2>En la base de datos</h2>
-    <div id="operacion" aria-live="polite"></div>
-    <div id="anteriores"></div>
-  </aside>
-</main>
+<div class="cuerpo">
+  <header class="banda">
+    <svg class="paisaje" viewBox="0 0 1200 220" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="cielo" x1="0" y1="0" x2="1" y2=".5"><stop offset="0" stop-color="#00463c"/><stop offset=".5" stop-color="#1f7a68"/><stop offset="1" stop-color="#ffd27a"/></linearGradient>
+        <linearGradient id="rio" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0d5f54"/><stop offset="1" stop-color="#ffdf9b"/></linearGradient>
+      </defs>
+      <rect width="1200" height="220" fill="url(#cielo)"/>
+      <circle cx="965" cy="104" r="46" fill="#fff0bf"/>
+      <path d="M420 136q40-26 84-16 34-30 86-12 40-28 88-4 44-24 92 0 46-28 96-2 50-26 98 4 44-18 84 4 46-24 92 4l60 8v98H420z" fill="#4d9c7f"/>
+      <path d="M300 160q34-34 78-18 28-40 84-18 36-30 80 2 42-30 88 4 40-26 84 8l30 22H300z" fill="#1c7562"/>
+      <path d="M520 220q190-64 420-58 170 4 260-10v68z" fill="url(#rio)"/>
+      <path d="M760 186h120M820 198h170M960 178h90" stroke="#fff6d8" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+      <path d="M0 176q40-42 88-22 30-44 88-20 40-34 90 2 48-26 92 12 60-10 96 24 80 4 130 48H0z" fill="#033a32"/>
+      <g fill="#06342d">
+        <path d="M1092 220q10-70-2-132l12-2q14 66 8 134z"/>
+        <path d="M1096 88q-44-28-82 4 44-10 80 2-34 10-46 46 24-30 50-42 0 34 22 56-4-32-12-56 34 2 60 34-10-36-52-44 30-14 62-2-38-28-82 2z"/>
+        <path d="M1150 220q4-40-4-76l9-1q9 38 6 77z"/>
+        <path d="M1150 146q-28-18-54 4 28-6 52 0-22 8-28 32 16-20 32-26 2 22 16 36-4-20-8-36 22 2 40 22-8-24-36-30 20-8 40 0-26-20-54-2z"/>
+      </g>
+    </svg>
+    <div id="cabecera"></div>
+  </header>
+
+  <div class="zona">
+    <main id="vista" tabindex="-1"></main>
+    <aside id="panel" aria-label="Lo que pasó en la base de datos">
+      <h2>En la base de datos</h2>
+      <div id="operacion" aria-live="polite"></div>
+      <div id="anteriores"></div>
+    </aside>
+  </div>
+</div>
+
+<button id="aviso" hidden></button>
 
 <dialog id="motivo" aria-labelledby="motivo-titulo">
   <form method="dialog">
     <h2 id="motivo-titulo">Rechazar</h2>
     <label for="motivo-texto">Motivo del rechazo</label>
-    <textarea id="motivo-texto" rows="3" maxlength="500"></textarea>
-    <p class="nota">Si lo dejas vacío, la base rechazará la operación: el motivo es obligatorio.</p>
-    <div class="botones"><button value="no" class="suave">Cancelar</button><button value="si" class="peligro">Rechazar</button></div>
+    <textarea id="motivo-texto" rows="3" maxlength="500" placeholder="Ejemplo: el perfil no se ajusta a la convocatoria"></textarea>
+    <p class="nota">La persona lo verá. Si lo dejas vacío, la base no aceptará el rechazo.</p>
+    <div class="botones"><button value="no" class="suave">Cancelar</button><button value="si" class="peligro lleno">Rechazar</button></div>
   </form>
 </dialog>
 
 <dialog id="confirmar" aria-labelledby="confirmar-titulo">
   <form method="dialog">
     <h2 id="confirmar-titulo">¿Restaurar los datos de prueba?</h2>
-    <p>Se borra la base y se vuelve a crear con los datos iniciales. Se pierde todo lo hecho en la interfaz y en SSMS, y las ventanas de SSMS conectadas a ella se desconectan.</p>
-    <div class="botones"><button value="no" class="suave">Cancelar</button><button value="si" class="peligro">Borrar y restaurar</button></div>
+    <p>Se borra la base y se vuelve a crear con los datos iniciales. Se pierde todo lo hecho aquí y en SSMS, y las ventanas de SSMS conectadas a ella se desconectan.</p>
+    <div class="botones"><button value="no" class="suave">Cancelar</button><button value="si" class="peligro lleno">Borrar y restaurar</button></div>
   </form>
 </dialog>
 
