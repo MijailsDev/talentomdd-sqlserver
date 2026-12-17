@@ -1,8 +1,10 @@
 'use strict';
-const $ = s => document.querySelector(s);
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const fecha = v => new Date(v).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' });
+const fecha = v => new Date(v).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
 const hora = v => new Date(v).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+const sinTildes = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const TIPO = { pre: 'Prácticas preprofesionales', pro: 'Prácticas profesionales', emp: 'Empleo', vol: 'Voluntariado' };
 const ESTADO = {
@@ -10,16 +12,283 @@ const ESTADO = {
   retirado: 'Retirado', pendiente: 'Pendiente', verificada: 'Verificada', rechazada: 'Rechazada'
 };
 const ABIERTOS = ['postulado', 'revision', 'entrevista'];
+
+/* ---------- Iconos ---------- */
+const TRAZO = {
+  estudiante: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V17c3 2.5 9 2.5 12 0v-5.500M22 9v6"/>',
+  docente: '<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>',
+  empresa: '<path d="M3 8h18v12H3zM8 8V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 13h18M12 12v2"/>',
+  admin: '<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M8.500 12l2.500 2.500 4.500-5"/>',
+  auditor: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21M8 10.500h5M10.500 8v5"/>',
+  reportes: '<path d="M4 20V11M10 20V4M16 20v-6M21 20H3"/>',
+  permisos: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  si: '<path d="M5 13l4.500 4.500L19 7"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>', nada: '<path d="M7 12h10"/>',
+  aviso: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'
+};
+const icono = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${TRAZO[n]}</svg>`;
+
 const PANTALLAS = [['estudiante', 'Estudiante'], ['docente', 'Docente'], ['empresa', 'Empresa'], ['admin', 'Administrador'],
                    ['auditor', 'Auditor'], ['reportes', 'Reportes'], ['permisos', 'Permisos']];
 
-let pantalla = 'estudiante', personas = [], elegido = {}, anteriores = [], turno = 0;
+let pantalla = 'estudiante', personas = [], elegido = {}, operaciones = [], turno = 0;
+// Lo que la persona eligió en cada pantalla: se conserva al volver a dibujar
+const vista = { ofertas: 'todas', registro: 'postulaciones', oferta: {}, celda: null };
 
+/* ---------- Piezas ---------- */
 const estado = e => `<span class="estado ${esc(e)}">${esc(ESTADO[e] ?? e)}</span>`;
 const vacio = t => `<p class="vacio">${t}</p>`;
-const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const nivel = p => p.Rol === 'egresado' ? 'egresado' : `ciclo ${p.Ciclo}`;
+const persona = id => personas.find(p => p.UsuarioId === id);
+const iniciales = t => t.split(/\s+/).filter(p => /^[A-ZÁÉÍÓÚÑ]/.test(p)).slice(0, 2).map(p => p[0]).join('');
+const logo = t => `<span class="logo t${[...t].reduce((n, c) => n + c.charCodeAt(0), 0) % 4}" aria-hidden="true">${esc(iniciales(t))}</span>`;
+const check = (ok, texto) => `<li class="${ok ? 'bien' : 'mal'}">${icono(ok ? 'si' : 'no')}<span>${esc(texto)}</span></li>`;
+const segmento = (grupo, actual, opciones) => `<div class="segmento">${opciones.map(([v, t]) =>
+  `<button data-hacer="elegir" data-grupo="${grupo}" data-valor="${v}" aria-pressed="${v === actual}">${t}</button>`).join('')}</div>`;
+const titulo = (t, ayuda = '', extra = '') => `<div class="titulo"><div><h2>${t}</h2>${ayuda ? `<p>${ayuda}</p>` : ''}</div>${extra}</div>`;
 
+const tabla = (cabeceras, filas) => filas.length ? `<div class="caja desliza"><table>
+  <thead><tr>${cabeceras.map(c => `<th>${c}</th>`).join('')}</tr></thead>
+  <tbody>${filas.map(f => `<tr data-buscable>${f.map((c, i) => `<td${i ? '' : ' class="fijo"'}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : vacio('Sin registros.');
+const buscador = t => `<input id="buscar" type="search" placeholder="${t}" aria-label="${t}">`;
+
+const avisos = lista => `<section>${titulo('Notificaciones')}${lista.length ? `<ul class="avisos">${lista.map(a =>
+  `<li>${icono('aviso')}<div><strong>${esc(a.Titulo)}</strong><p>${esc(a.Cuerpo)}</p></div><time>${fecha(a.CreadoEn)}</time></li>`).join('')}</ul>` : vacio('Todavía no hay notificaciones.')}</section>`;
+
+function selector(roles, texto, porCarrera) {
+  const gente = personas.filter(p => roles.includes(p.Rol));
+  const opcion = p => `<option value="${p.UsuarioId}" ${p.UsuarioId === elegido[pantalla] ? 'selected' : ''}>${esc(texto(p))}</option>`;
+  const opciones = porCarrera ? [...new Set(gente.map(p => p.Carrera))].map(c =>
+    `<optgroup label="${esc(c)}">${gente.filter(p => p.Carrera === c).map(opcion).join('')}</optgroup>`).join('') : gente.map(opcion).join('');
+  return `<div class="cambiar"><label for="persona">Entrar como</label><select id="persona">${opciones}</select></div>`;
+}
+
+const cabecera = (cara, nombre, detalle, extra = '') =>
+  `<div class="saludo"><span class="cara" aria-hidden="true">${cara}</span><div><h1>${esc(nombre)}</h1><p>${esc(detalle)}</p></div></div>${extra}`;
+
+function plazo(f) {
+  const hoy = new Date().setHours(0, 0, 0, 0), dias = Math.round((new Date(f) - hoy) / 864e5);
+  return dias < 0 ? `cerró el ${fecha(f)}` : dias === 0 ? 'cierra hoy' : `cierra en ${plural(dias, 'día', 'días')}`;
+}
+
+/** Los mismos requisitos que revisa usp_Postular. Solo orientan: quien decide es la base. */
+function requisitos(o, p) {
+  const nivelPedido = o.SoloEgresados ? 'Solo egresados' : o.CicloMinimo ? `Desde el ciclo ${o.CicloMinimo}` : 'Cualquier ciclo';
+  if (!p) return [[true, nivelPedido], [true, o.Carreras]];
+  return [
+    [o.SoloEgresados ? p.Rol === 'egresado' : p.Rol === 'egresado' || !o.CicloMinimo || p.Ciclo >= o.CicloMinimo, nivelPedido],
+    [!o.Carreras || o.Carreras.split(', ').includes(p.Carrera), o.Carreras ?? 'Todas las carreras'],
+    [!!p.TieneCv, p.TieneCv ? 'CV listo' : 'Falta subir el CV']
+  ];
+}
+
+function tarjetaOferta(o, p, mia) {
+  const req = requisitos(o, p), cumple = req.every(r => r[0]);
+  const boton = !p ? 'Intentar postular' : mia ? 'Postular otra vez' : 'Postular';
+  return `<li class="tarjeta">${logo(o.Empresa)}<div><h3>${esc(o.Titulo)}</h3>
+      <p>${esc(o.Empresa)} · ${esc(TIPO[o.Tipo])} · ${esc(o.Modalidad)}${o.Pago ? ' · ' + esc(o.Pago) : ''}</p>
+      <ul class="checks">${p ? req.map(r => check(...r)).join('') : req.map(r => `<li>${esc(r[1])}</li>`).join('')}</ul></div>
+    <div class="lado">${mia ? estado(mia.Estado) : `<p>${plural(o.Vacantes, 'vacante', 'vacantes')}, ${plazo(o.FechaLimite)}</p>`}
+      <button class="${p && cumple && !mia ? '' : 'suave'}" data-hacer="postular" data-id="${o.OfertaId}">${boton}</button></div></li>`;
+}
+
+function recorrido(p, historial) {
+  const pasos = historial.filter(h => h.PostulacionId === p.PostulacionId);
+  const pendientes = ABIERTOS.includes(p.Estado) ? ['postulado', 'revision', 'entrevista', 'aceptado'].slice(['postulado', 'revision', 'entrevista'].indexOf(p.Estado) + 1) : [];
+  const total = pasos.length;
+  return `<ol class="recorrido">${pasos.map((h, i) => `<li class="hecho ${i < total - 1 ? 'sigue' : ''} ${['rechazado', 'retirado'].includes(h.EstadoNuevo) ? 'fin-mal' : ''}">${esc(ESTADO[h.EstadoNuevo])}<small>${fecha(h.FechaHora)}</small></li>`).join('')}${
+    pendientes.map(e => `<li>${e === 'aceptado' ? 'Resultado' : esc(ESTADO[e])}</li>`).join('')}</ol>`;
+}
+
+/* ---------- Pantallas: devuelven la banda y el contenido ---------- */
+const VISTAS = {
+  async estudiante() {
+    const d = await pedir('estudiante/' + elegido.estudiante), yo = persona(elegido.estudiante);
+    const mia = o => d.postulaciones.find(p => p.OfertaId === o.OfertaId);
+    const paraMi = d.ofertas.filter(o => requisitos(o, yo).every(r => r[0]));
+    const lista = vista.ofertas === 'mias' ? paraMi : d.ofertas;
+    return [
+      cabecera(esc(iniciales(yo.Nombre)), `Hola, ${yo.Nombre.split(' ')[0]}`, `${yo.Carrera}, ${nivel(yo)}`,
+        selector(['estudiante', 'egresado'], p => `${p.Nombre} · ${nivel(p)}${p.TieneCv ? '' : ' · sin CV'}`, true)),
+      `<section>${titulo('Ofertas abiertas', 'Los requisitos te orientan, pero quien decide es la base de datos.',
+          segmento('ofertas', vista.ofertas, [['todas', `Todas (${d.ofertas.length})`], ['mias', `Cumplo (${paraMi.length})`]]))}
+        ${lista.length ? `<ul class="tarjetas">${lista.map(o => tarjetaOferta(o, yo, mia(o))).join('')}</ul>`
+          : vacio(d.ofertas.length ? 'Ninguna oferta abierta coincide con tu perfil. Mira «Todas».' : 'No hay ofertas abiertas. Pulsa «Restaurar datos» para volver a los datos iniciales.')}</section>
+      <section>${titulo('Mis postulaciones')}${d.postulaciones.length ? `<ul class="tarjetas">${d.postulaciones.map(p => `
+        <li class="tarjeta" data-fila="p${p.PostulacionId}">${logo(p.Empresa)}<div><h3>${esc(p.Titulo)}</h3><p>${esc(p.Empresa)}</p></div>
+          <div class="lado">${ABIERTOS.includes(p.Estado) ? `<button class="suave" data-hacer="retirar" data-id="${p.PostulacionId}">Retirar</button>` : estado(p.Estado)}</div>
+          ${recorrido(p, d.historial)}</li>`).join('')}</ul>` : vacio('Aún no has postulado. Elige una oferta de arriba.')}</section>` + avisos(d.avisos)
+    ];
+  },
+
+  async docente() {
+    const d = await pedir('docente'), yo = persona(elegido.docente);
+    return [
+      cabecera(esc(iniciales(yo.Nombre)), `Hola, ${yo.Nombre.split(' ')[0]}`, 'Docente: consulta ofertas y el directorio'),
+      `<section>${titulo('Ofertas abiertas', 'Un docente puede verlas, pero no postular. Inténtalo y mira qué responde la base.')}
+        ${d.ofertas.length ? `<ul class="tarjetas">${d.ofertas.map(o => tarjetaOferta(o)).join('')}</ul>` : vacio('No hay ofertas abiertas.')}</section>
+      <section>${titulo('Directorio', 'Sale de una vista que no incluye teléfono, CV ni contraseña.', buscador('Buscar por nombre o carrera'))}
+        ${tabla(['Nombre', 'Carrera', 'Ciclo', 'Correo'], d.directorio.map(u => [esc(u.Nombre), esc(u.Carrera), u.Ciclo ?? 'Egresado', esc(u.Correo)]))}</section>`
+    ];
+  },
+
+  async empresa() {
+    const d = await pedir('empresa/' + elegido.empresa), e = d.empresa ?? {};
+    const cambiar = selector(['empresa'], p => `${p.Empresa} · ${p.Nombre}`);
+    const banda = cabecera(esc(iniciales(e.Empresa ?? 'E')), e.Empresa ?? 'Empresa',
+      `${ESTADO[e.Estado]}. ${plural(e.PracticantesHistoricos ?? 0, 'persona aceptada', 'personas aceptadas')} hasta hoy`, cambiar);
+    const o = d.ofertas.find(x => x.OfertaId === vista.oferta[elegido.empresa]) ?? d.ofertas[0];
+    if (!o) return [banda, `<section>${titulo('Postulantes')}${vacio('Esta empresa todavía no tiene ofertas.')}</section>` + avisos(d.avisos)];
+
+    vista.oferta[elegido.empresa] = o.OfertaId; // al cerrarse una oferta cambia el orden: no saltar a otra
+    const de = est => d.postulantes.filter(p => p.OfertaId === o.OfertaId && p.Estado === est);
+    const SIGUIENTE = { postulado: 'revision', revision: 'entrevista', entrevista: 'aceptado' };
+    const MOVER = { revision: 'Pasar a revisión', entrevista: 'Citar a entrevista', aceptado: 'Aceptar', rechazado: 'Rechazar' };
+    const ficha = p => `<div class="ficha" draggable="true" data-fila="p${p.PostulacionId}" data-id="${p.PostulacionId}">
+      <div><strong>${esc(p.Postulante)}</strong><p>${esc(p.Carrera)}, ${nivel(p)}</p></div>
+      <select data-mover="${p.PostulacionId}" aria-label="Mover a ${esc(p.Postulante)}"><option value="">Mover…</option>${
+        Object.entries(MOVER).filter(([v]) => v !== p.Estado).map(([v, t]) => `<option value="${v}">${t}${v === SIGUIENTE[p.Estado] ? ' (siguiente)' : ''}</option>`).join('')}</select></div>`;
+    const columna = est => `<div class="columna" data-soltar="${est === 'postulado' ? '' : est}"><h3>${ESTADO[est]}<span>${de(est).length}</span></h3>${de(est).map(ficha).join('')}</div>`;
+    const destino = est => `<div class="destino ${est}" data-soltar="${est}"><h3>${est === 'aceptado' ? 'Aceptados' : 'Rechazados'}<span>${est === 'aceptado' ? `${de(est).length} de ${o.Vacantes}` : de(est).length}</span></h3>
+      ${de(est).map(p => `<div class="ficha lista-fin" data-fila="p${p.PostulacionId}">${esc(p.Postulante)}</div>`).join('')}</div>`;
+    const enProceso = x => d.postulantes.filter(p => p.OfertaId === x.OfertaId && ABIERTOS.includes(p.Estado)).length;
+    return [banda, `<section>${titulo('Postulantes', 'Arrastra a una persona a otra etapa o usa «Mover…». La base comprueba las reglas.')}
+      <div class="ofertas">${d.ofertas.map(x => `<button data-hacer="oferta" data-id="${x.OfertaId}" aria-pressed="${x === o}">${esc(x.Titulo)}
+        <small>${x.Activa ? `${enProceso(x)} en proceso, ${plazo(x.FechaLimite)}` : 'Convocatoria cerrada'}</small></button>`).join('')}</div>
+      <div class="tablero">${ABIERTOS.map(columna).join('')}<div class="resultado">${destino('aceptado')}${destino('rechazado')}</div></div>
+      </section>` + avisos(d.avisos)];
+  },
+
+  async admin() {
+    const d = await pedir('admin');
+    const ficha = e => `<li class="tarjeta" data-fila="e${e.EmpresaId}">${logo(e.NombreCorto)}<div><h3>${esc(e.NombreCorto)}</h3>
+        <p>${esc(e.Sector)}. Representante: ${esc(e.RepNombre)}</p>
+        <ul class="checks">${check(e.RucValido, `RUC ${e.Ruc} ${e.RucValido ? 'válido' : 'no válido'}`)}<li>${plural(e.OfertasActivas, 'oferta activa', 'ofertas activas')}</li></ul>
+        ${e.NotaRevision ? `<p>Nota: ${esc(e.NotaRevision)}</p>` : ''}</div>
+      <div class="lado">${estado(e.Estado)}<div class="botones">
+        ${e.Estado !== 'verificada' ? `<button data-hacer="verificar" data-estado="verificada" data-id="${e.EmpresaId}">Verificar</button>` : ''}
+        ${e.Estado !== 'rechazada' ? `<button class="peligro" data-hacer="verificar" data-estado="rechazada" data-id="${e.EmpresaId}">Rechazar</button>` : ''}</div></div></li>`;
+    const grupo = (t, ayuda, filas, nada) => `<section>${titulo(t, ayuda)}${filas.length ? `<ul class="tarjetas">${filas.map(ficha).join('')}</ul>` : vacio(nada)}</section>`;
+    const pendientes = d.filter(e => e.Estado === 'pendiente'), resto = d.filter(e => e.Estado !== 'pendiente');
+    return [
+      cabecera(icono('admin'), 'Oficina de Empleabilidad', 'Administrador: decide qué empresas pueden publicar'),
+      grupo(`Por revisar (${pendientes.length})`, 'Solo las empresas verificadas muestran sus ofertas a los estudiantes.', pendientes, 'No queda ninguna empresa por revisar.') +
+      grupo(`Ya revisadas (${resto.length})`, 'Si rechazas una, sus ofertas activas se cierran en la misma operación.', resto, 'Todavía no se revisó ninguna.')
+    ];
+  },
+
+  async auditor() {
+    const d = await pedir('auditoria'), ultimo = d.postulaciones[0]?.HistorialId ?? 0;
+    const cambio = h => `${h.EstadoAnterior ? estado(h.EstadoAnterior) + ' → ' : ''}${estado(h.EstadoNuevo)}`;
+    const quien = x => x.UsuarioAppId ? 'N.º ' + x.UsuarioAppId : 'Sin usuario';
+    const REGISTROS = {
+      postulaciones: () => tabla(['Cuándo', 'Postulación', 'Cambio', 'Nota', 'Usuario'], d.postulaciones.map(h => [hora(h.FechaHora), `N.º ${h.PostulacionId}, ${esc(h.Titulo)}`, cambio(h), esc(h.Nota), quien(h)])),
+      errores: () => tabla(['Cuándo', 'Regla que se rompió', 'Error', 'Procedimiento', 'Usuario'], d.errores.map(x => [hora(x.FechaHora), esc(x.Mensaje), x.NumeroError, `<code>${esc(x.Procedimiento)}</code>`, quien(x)])),
+      empresas: () => tabla(['Cuándo', 'Empresa', 'Cambio', 'Nota', 'Usuario'], d.empresas.map(h => [hora(h.FechaHora), esc(h.Empresa), cambio(h), esc(h.Nota), quien(h)]))
+    };
+    return [
+      cabecera(icono('auditor'), 'Auditoría', 'Auditor: solo puede leer lo que pasó'),
+      `<section class="caja">${titulo('¿Se puede borrar el historial?', 'Hay dos barreras: al auditor lo frena su permiso; al dueño de la base, un trigger INSTEAD OF.')}
+        <div class="botones"><button class="peligro" data-hacer="alterar" data-rol="auditor" data-id="${ultimo}">Borrar como auditor</button>
+        <button class="peligro" data-hacer="alterar" data-rol="dueno" data-id="${ultimo}">Borrar como dueño de la base</button></div></section>
+      <section>${titulo('Registros', 'Los 40 más recientes de cada tipo. Los escriben los triggers y los procedimientos, no esta página.', buscador('Buscar en los registros'))}
+        <div class="botones" style="margin-bottom:12px">${segmento('registro', vista.registro, [['postulaciones', 'Postulaciones'], ['errores', `Intentos fallidos (${d.errores.length})`], ['empresas', 'Empresas']])}</div>
+        ${REGISTROS[vista.registro]()}</section>`
+    ];
+  },
+
+  async reportes() {
+    const d = await pedir('reportes');
+    const suma = c => d.carreras.reduce((n, f) => n + f[c], 0), total = suma('Postularon'), aceptados = suma('Aceptados');
+    const barras = (filas, nombre, valor, texto, ayuda) => {
+      const max = Math.max(...filas.map(valor), 1);
+      return `<div class="barras">${filas.map(f => `<span>${nombre(f)}</span><div title="${esc(ayuda(f))}"><i style="width:${valor(f) / max * 62}%"></i><b>${texto(f)}</b></div>`).join('')}</div>`;
+    };
+    const paso = f => f.Cambio.split(' → ').map(e => ESTADO[e] ?? e).join(' → ');
+    const maxMes = Math.max(...d.meses.map(m => m.Postulaciones), 1), maxCarrera = Math.max(...d.carreras.map(c => c.Postularon), 1);
+    const ETAPAS = [['Postularon', 'Postularon'], ['Revision', 'Revisión'], ['Entrevista', 'Entrevista'], ['Aceptados', 'Aceptados']];
+    return [
+      cabecera(icono('reportes'), 'Reportes', 'Consultas con CTE y funciones de ventana, calculadas ahora'),
+      `<div class="cifras">
+        <div class="caja"><strong>${total}</strong><span>postulaciones</span></div><div class="caja"><strong>${suma('Entrevista')}</strong><span>llegaron a entrevista</span></div>
+        <div class="caja"><strong>${aceptados}</strong><span>fueron aceptadas</span></div><div class="caja"><strong>${total ? (100 * aceptados / total).toFixed(1) : 0} %</strong><span>tasa de aceptación</span></div></div>
+      <div class="reportes">
+        <section class="caja"><h2>Empresas con más postulaciones</h2><p><code>RANK()</code> y porcentaje con <code>SUM() OVER ()</code></p>
+          ${barras(d.empresas, f => `${f.Puesto}.º ${esc(f.Empresa)}`, f => f.Postulaciones, f => `${f.Postulaciones} (${f.Pct ?? 0} %)`, f => `${f.Empresa}: ${f.Postulaciones} postulaciones`)}</section>
+        <section class="caja"><h2>Días promedio entre etapas</h2><p><code>LAG()</code> compara cada paso con el anterior</p>
+          ${barras(d.tiempos, f => esc(paso(f)), f => f.Dias, f => f.Dias, f => `Promedio de ${f.Casos} casos`)}</section>
+        <section class="caja todo"><h2>Postulaciones por mes</h2><p>Acumulado con <code>SUM() OVER (ORDER BY mes)</code></p>
+          <div class="columnas">${d.meses.map(m => `<div title="${m.Postulaciones} en el mes, ${m.Acumulado} acumuladas"><b>${m.Postulaciones}</b><i style="height:${m.Postulaciones / maxMes * 84}%"></i></div>`).join('')}</div>
+          <div class="ejes">${d.meses.map(m => `<span>${new Date(m.Mes).toLocaleDateString('es-PE', { month: 'short', year: '2-digit' })}<br>Van ${m.Acumulado}</span>`).join('')}</div></section>
+        <section class="caja todo"><h2>Hasta dónde llega cada carrera</h2><p>Dos CTE seguidas y <code>DENSE_RANK()</code> por tasa de aceptación</p>
+          <div class="leyenda">${ETAPAS.map((e, i) => `<span><i class="e${i}"></i>${e[1]}</span>`).join('')}</div>
+          <div class="desliza"><table><thead><tr><th>Puesto</th><th>Carrera</th><th>Recorrido</th>${ETAPAS.map(e => `<th class="n">${e[1]}</th>`).join('')}<th class="n">Tasa</th></tr></thead>
+          <tbody>${d.carreras.map(c => `<tr><td>${c.Puesto}.º</td><td>${esc(c.Carrera)}</td><td><div class="embudo" title="${ETAPAS.map(e => `${e[1]}: ${c[e[0]]}`).join(', ')}">${
+            ETAPAS.map((e, i) => `<i class="e${i}" style="width:${c[e[0]] / maxCarrera * 100}%"></i>`).join('')}</div></td>${ETAPAS.map(e => `<td class="n">${c[e[0]]}</td>`).join('')}<td class="n">${(100 * c.Aceptados / c.Postularon).toFixed(1)} %</td></tr>`).join('')}</tbody></table></div></section></div>`
+    ];
+  },
+
+  async permisos() {
+    const d = await pedir('permisos', {});
+    const [f, c] = (vista.celda ?? '5-3').split('-').map(Number), sel = d[f].celdas[c], rol = r => PANTALLAS.find(p => p[0] === r)[1];
+    return [
+      cabecera(icono('permisos'), 'Permisos por rol', 'Cada celda acaba de probarse en SQL Server con ese rol'),
+      `<section>${titulo('Qué puede hacer cada rol', 'Pulsa una celda para ver qué respondió la base.', '<button class="suave" data-hacer="repetir">Probar otra vez</button>')}
+        <div class="caja desliza"><table class="matriz"><thead><tr><th>Intento</th>${d[0].celdas.map(x => `<th>${rol(x.rol)}</th>`).join('')}</tr></thead>
+        <tbody>${d.map((x, i) => `<tr><td><b>${esc(x.texto)}</b></td>${x.celdas.map((y, j) =>
+          `<td><button class="celda ${y.permitido ? '' : 'no'}" data-hacer="celda" data-valor="${i}-${j}" aria-pressed="${i === f && j === c}">${icono(y.permitido ? 'si' : 'no')}${y.permitido ? 'Puede' : 'No puede'}</button></td>`).join('')}</tr>`).join('')}</tbody></table></div></section>
+      <section class="caja">${titulo(`${rol(sel.rol)}: ${d[f].texto.toLowerCase()}`, sel.permitido ? 'La base permitió la consulta.' : esc(enEspanol(sel.mensaje)))}
+        <code>${esc(d[f].sql)}</code>${sel.permitido ? '' : `<p class="nota" style="margin-top:8px">Error ${sel.error}: ${esc(sel.mensaje)}</p>`}</section>`
+    ];
+  }
+};
+
+/* ---------- Panel: lo que pasó en la base ---------- */
+const VEREDICTO = {
+  commit: ['COMMIT', 'Todo salió bien y quedó guardado.'],
+  rollback: ['ROLLBACK', 'Algo falló: no se guardó ningún cambio de la operación.'],
+  denegado: ['PERMISO DENEGADO', 'La operación ni siquiera empezó.']
+};
+const ACCION = { EXECUTE: 'ejecutar', SELECT: 'leer', DELETE: 'borrar en', UPDATE: 'modificar', INSERT: 'escribir en' };
+
+/** Traduce los mensajes de permiso de SQL Server; los de las reglas ya están en español. */
+function enEspanol(m) {
+  const r = /The (\w+) permission was denied on the (?:object|column) '([^']+)'/.exec(m ?? '');
+  return r ? `Este rol no tiene permiso para ${ACCION[r[1]] ?? r[1]} ${r[2]}.` : m;
+}
+
+const VIAS = {
+  commit: [['si', 'Permiso'], ['si', 'Reglas'], ['si', 'Cambios'], ['si', 'COMMIT']],
+  rollback: [['si', 'Permiso'], ['no', 'Reglas'], ['nada', 'Cambios'], ['nada', 'COMMIT']],
+  denegado: [['no', 'Permiso'], ['nada', 'Reglas'], ['nada', 'Cambios'], ['nada', 'COMMIT']]
+};
+
+function mostrarOperacion(i, nueva) {
+  const { o } = operaciones[i], [nombre, sentido] = VEREDICTO[o.resultado], claro = enEspanol(o.mensaje);
+  $('#operacion').innerHTML = `<div class="${nueva ? 'nueva' : ''}">
+    <div class="veredicto ${o.resultado}"><strong>${nombre}</strong>${sentido}</div>
+    <ol class="via">${VIAS[o.resultado].map(([e, t], k) => `<li style="--k:${k}" class="${{ si: 'bien', no: 'mal', nada: '' }[e]}"><b>${icono(e)}</b>${t}</li>`).join('')}</ol>
+    ${o.error ? `<h3>Por qué se detuvo</h3><p>${esc(claro)}</p><p class="original">Error ${o.error}${claro === o.mensaje ? '' : ': ' + esc(o.mensaje)}</p>` : ''}
+    ${o.filas.length ? `<h3>${o.resultado === 'commit' ? plural(o.filas.length, 'fila nueva', 'filas nuevas') : 'Solo quedó anotado el intento'}</h3><ul class="filas">${o.filas.map(f => `<li><code>${esc(f.Tabla)}</code>${esc(f.Detalle)}</li>`).join('')}</ul>` : ''}
+    <h3>Se ejecutó como <code>${esc(o.usuario)}</code></h3><pre>${esc(o.sql)}</pre></div>`;
+  $('#anteriores').innerHTML = operaciones.length > 1 ? `<h3>Operaciones recientes</h3>${operaciones.map((a, k) =>
+    `<button data-operacion="${k}" ${k === i ? 'aria-current="true"' : ''}><span>${esc(a.nombre)}</span><span class="r-${a.o.resultado}">${VEREDICTO[a.o.resultado][0].split(' ').pop()}</span></button>`).join('')}` : '';
+  if (nueva) {
+    $('#panel').scrollTop = 0;
+    const a = $('#aviso');
+    a.hidden = false;
+    a.innerHTML = `<span class="r-${o.resultado}">${nombre}</span><span>Ver detalle</span>`;
+  }
+}
+
+function panelInicial() {
+  operaciones = [];
+  $('#anteriores').innerHTML = '';
+  $('#aviso').hidden = true;
+  $('#operacion').innerHTML = `<p>Haz una operación y aquí verás qué ocurrió por dentro.</p>
+    <ul class="guia" style="margin-top:10px"><li>COMMIT: se guardó todo.</li><li>ROLLBACK: se rompió una regla y no se guardó nada.</li><li>Permiso denegado: el rol no puede hacerlo.</li></ul>`;
+}
+
+/* ---------- Servidor ---------- */
 async function pedir(ruta, cuerpo) {
   const r = await fetch('/api/' + ruta, cuerpo === undefined ? {} :
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
@@ -28,42 +297,17 @@ async function pedir(ruta, cuerpo) {
   return datos;
 }
 
-/* ---------- Panel: lo que pasó en la base ---------- */
-const TITULO = { commit: 'COMMIT', rollback: 'ROLLBACK', denegado: 'PERMISO DENEGADO' };
-const SENTIDO = {
-  commit: 'Todo salió bien: los cambios quedaron guardados.',
-  rollback: 'No se guardó ningún cambio de la operación.',
-  denegado: 'El rol no tiene permiso. La operación ni siquiera empezó.'
-};
-
-function mostrarOperacion(o, nombre) {
-  $('#operacion').innerHTML = `<div class="entra">
-    <div class="veredicto ${o.resultado}"><strong>${TITULO[o.resultado]}</strong>${SENTIDO[o.resultado]}</div>
-    ${o.error ? `<h3>Error ${o.error}</h3><p>${esc(o.mensaje)}</p>` : ''}
-    <h3>Se ejecutó como <code>${esc(o.usuario)}</code></h3><pre>${esc(o.sql)}</pre>
-    <h3>${o.filas.length ? 'Filas nuevas' : 'Filas nuevas: ninguna'}</h3>
-    <ul class="filas">${o.filas.map(f => `<li><code>${esc(f.Tabla)}</code>${esc(f.Detalle)}</li>`).join('')}</ul></div>`;
-  $('#anteriores').innerHTML = anteriores.length ? `<h3>Antes</h3><ol>${anteriores.map(a =>
-    `<li><span>${esc(a.nombre)}</span><span>${TITULO[a.resultado]}</span></li>`).join('')}</ol>` : '';
-  anteriores = [{ nombre, resultado: o.resultado }, ...anteriores].slice(0, 5);
-  $('#panel').scrollTop = 0;
-}
-
-function panelInicial() {
-  anteriores = [];
-  $('#anteriores').innerHTML = '';
-  $('#operacion').innerHTML = '<p>Haz una operación en la pantalla. Aquí verás el procedimiento que se ejecutó, si terminó en COMMIT o ROLLBACK y qué filas se guardaron.</p>';
-}
-
 async function operar(ruta, cuerpo, nombre, marca) {
-  document.querySelectorAll('#vista button').forEach(b => { b.disabled = true; });
+  $$('#vista button, #vista select, #persona').forEach(b => { b.disabled = true; });
+  $('#progreso').hidden = false;
   try {
     const o = await pedir(ruta, cuerpo);
-    mostrarOperacion(o, nombre);
+    operaciones = [{ o, nombre }, ...operaciones].slice(0, 6);
+    mostrarOperacion(0, true);
     await dibujar();
-    if (marca && o.resultado === 'commit') document.querySelector(`[data-fila="${marca}"]`)?.classList.add('cambio');
-    if (matchMedia('(max-width:1080px)').matches) $('#panel').scrollIntoView({ block: 'start' });
+    if (marca) $(`[data-fila="${marca}"]`)?.classList.add(o.resultado === 'commit' ? 'cambio' : 'rebote');
   } catch (e) { fallo(e); }
+  $('#progreso').hidden = true;
 }
 
 /** Abre un diálogo y devuelve true si se aceptó. */
@@ -74,154 +318,47 @@ function dialogo(id) {
   return new Promise(listo => d.addEventListener('close', () => listo(d.returnValue === 'si'), { once: true }));
 }
 
-async function pedirMotivo(titulo) {
+async function pedirMotivo(t) {
   const texto = $('#motivo-texto');
-  $('#motivo-titulo').textContent = titulo;
+  $('#motivo-titulo').textContent = t;
   texto.value = '';
   const espera = dialogo('#motivo');
   texto.focus();
   return await espera ? texto.value : null;
 }
 
-/* ---------- Piezas ---------- */
-const requisitos = o => [o.SoloEgresados ? 'solo egresados' : o.CicloMinimo ? `desde el ciclo ${o.CicloMinimo}` : 'cualquier ciclo', o.Carreras]
-  .filter(Boolean).join(' · ');
-
-const listaOfertas = (ofertas, boton, mias = []) => ofertas.length ? `<ul class="lista">${ofertas.map(o => `
-  <li><div><h3>${esc(o.Titulo)}</h3>
-    <p>${esc(o.Empresa)} · ${esc(TIPO[o.Tipo])} · ${esc(o.Modalidad)}${o.Pago ? ' · ' + esc(o.Pago) : ''}</p>
-    <p>Pide: ${esc(requisitos(o))}</p>
-    <p>${plural(o.Vacantes, 'vacante', 'vacantes')} · cierra el ${fecha(o.FechaLimite)}</p></div>
-    <div class="botones">${mias.filter(p => p.OfertaId === o.OfertaId).map(p => estado(p.Estado)).join('')}<button data-hacer="postular" data-id="${o.OfertaId}">${boton}</button></div></li>`).join('')}</ul>`
-  : vacio('No hay ofertas abiertas. Pulsa «Restaurar datos» para volver a los datos iniciales.');
-
-const listaAvisos = avisos => `<div class="bloque"><h2>Notificaciones</h2>${avisos.length ? `<ul class="lista">${avisos.map(a =>
-  `<li><div><strong>${esc(a.Titulo)}</strong><p>${esc(a.Cuerpo)}</p></div><p>${fecha(a.CreadoEn)}</p></li>`).join('')}</ul>` : vacio('Todavía no hay avisos.')}</div>`;
-
-function selector(roles, texto, porCarrera) {
-  const gente = personas.filter(p => roles.includes(p.Rol));
-  const opcion = p => `<option value="${p.UsuarioId}" ${p.UsuarioId === elegido[pantalla] ? 'selected' : ''}>${esc(texto(p))}</option>`;
-  const opciones = porCarrera ? [...new Set(gente.map(p => p.Carrera))].map(c =>
-    `<optgroup label="${esc(c)}">${gente.filter(p => p.Carrera === c).map(opcion).join('')}</optgroup>`).join('') : gente.map(opcion).join('');
-  return `<div class="quien"><label for="persona">Entrar como</label><select id="persona">${opciones}</select></div>`;
+async function mover(id, est) {
+  const nombre = $(`[data-fila="p${id}"] strong`)?.textContent ?? 'postulante';
+  const nota = est === 'rechazado' ? await pedirMotivo(`Rechazar a ${nombre}`) : '';
+  if (nota !== null) await operar('cambiar-estado', { actorId: elegido.empresa, objetivoId: id, estado: est, nota }, `Pasar a «${ESTADO[est]}»`, 'p' + id);
 }
 
-const tabla = (cabeceras, filas) => filas.length ? `<div class="desliza"><table>
-  <thead><tr>${cabeceras.map(c => `<th>${c}</th>`).join('')}</tr></thead>
-  <tbody>${filas.map(f => `<tr>${f.map((c, i) => `<td${i ? '' : ' class="fijo"'}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : vacio('Sin registros.');
-
-/* ---------- Pantallas ---------- */
-const VISTAS = {
-  async estudiante() {
-    const d = await pedir('estudiante/' + elegido.estudiante);
-    const mia = p => `<li data-fila="p${p.PostulacionId}"><div><h3>${esc(p.Titulo)}</h3><p>${esc(p.Empresa)}</p></div>
-      <div class="botones">${estado(p.Estado)}${ABIERTOS.includes(p.Estado) ? `<button class="suave" data-hacer="retirar" data-id="${p.PostulacionId}">Retirar</button>` : ''}</div>
-      <div class="pasos ancho">${d.historial.filter(h => h.PostulacionId === p.PostulacionId).map(h =>
-        `<span title="${esc(h.Nota)}">${esc(ESTADO[h.EstadoNuevo])} (${fecha(h.FechaHora)})</span>`).join('')}</div></li>`;
-    return selector(['estudiante', 'egresado'], p => `${p.Nombre} · ${nivel(p)}${p.TieneCv ? '' : ' · sin CV'}`, true) +
-      `<div class="bloque"><h2>Ofertas abiertas</h2><p>Puedes intentar postular a cualquiera: la base decide si cumples los requisitos.</p>${listaOfertas(d.ofertas, 'Postular', d.postulaciones)}</div>
-      <div class="bloque"><h2>Mis postulaciones</h2>${d.postulaciones.length ? `<ul class="lista">${d.postulaciones.map(mia).join('')}</ul>` : vacio('Aún no has postulado a ninguna oferta.')}</div>` +
-      listaAvisos(d.avisos);
-  },
-
-  async docente() {
-    const d = await pedir('docente');
-    return `<div class="bloque"><h2>Ofertas abiertas</h2><p>El docente puede consultarlas, pero no postular. Inténtalo: SQL Server lo detiene con un DENY.</p>${listaOfertas(d.ofertas, 'Intentar postular')}</div>
-      <div class="bloque"><h2>Directorio</h2><p>Sale de una vista que no incluye teléfono, CV ni contraseña.</p>
-      ${tabla(['Nombre', 'Carrera', 'Ciclo', 'Correo'], d.directorio.map(u => [esc(u.Nombre), esc(u.Carrera), u.Ciclo ?? 'Egresado', esc(u.Correo)]))}</div>`;
-  },
-
-  async empresa() {
-    const d = await pedir('empresa/' + elegido.empresa), e = d.empresa ?? {};
-    const boton = (p, est, texto, clase) => `<button class="${clase}" data-hacer="estado" data-estado="${est}" data-id="${p.PostulacionId}">${texto}</button>`;
-    const fila = p => `<li data-fila="p${p.PostulacionId}"><div><h3>${esc(p.Postulante)}</h3><p>${esc(p.Carrera)} · ${nivel(p)} · postuló el ${fecha(p.CreadoEn)}</p></div>
-      ${estado(p.Estado)}${ABIERTOS.includes(p.Estado) ? `<div class="botones ancho">${boton(p, 'revision', 'Pasar a revisión', 'suave')}${boton(p, 'entrevista', 'Citar a entrevista', 'suave')}${boton(p, 'aceptado', 'Aceptar', '')}${boton(p, 'rechazado', 'Rechazar', 'peligro')}</div>` : ''}</li>`;
-    const oferta = o => {
-      const suyos = d.postulantes.filter(p => p.OfertaId === o.OfertaId);
-      const abiertos = suyos.filter(p => ABIERTOS.includes(p.Estado)), cerrados = suyos.filter(p => !ABIERTOS.includes(p.Estado));
-      return `<div class="oferta"><h3>${esc(o.Titulo)}</h3><span>${o.Aceptados} de ${plural(o.Vacantes, 'vacante cubierta', 'vacantes cubiertas')} · ${!o.Activa ? 'convocatoria cerrada' : (new Date(o.FechaLimite) < new Date().setHours(0, 0, 0, 0) ? 'cerró el ' : 'cierra el ') + fecha(o.FechaLimite)}</span></div>
-        ${abiertos.length ? `<ul class="lista">${abiertos.map(fila).join('')}</ul>` : vacio('Nadie en proceso.')}
-        ${cerrados.length ? `<details><summary>Ver ${plural(cerrados.length, 'proceso terminado', 'procesos terminados')}</summary><ul class="lista">${cerrados.map(fila).join('')}</ul></details>` : ''}`;
-    };
-    return selector(['empresa'], p => `${p.Nombre} · ${p.Empresa}`) +
-      `<div class="bloque"><h2>${esc(e.Empresa)} ${estado(e.Estado)}</h2>
-        <p>${e.NotaRevision ? 'Nota de la revisión: ' + esc(e.NotaRevision) : `${plural(e.PracticantesHistoricos ?? 0, 'persona aceptada', 'personas aceptadas')} hasta hoy. La empresa solo ve a sus propios postulantes.`}</p>
-        ${d.ofertas.map(oferta).join('') || vacio('Esta empresa todavía no tiene ofertas.')}</div>` + listaAvisos(d.avisos);
-  },
-
-  async admin() {
-    const d = await pedir('admin');
-    return `<div class="bloque"><h2>Empresas</h2><p>Solo las verificadas muestran sus ofertas. Antes de verificar, la base comprueba que el RUC sea válido.</p><ul class="lista">${d.map(e => `
-      <li data-fila="e${e.EmpresaId}"><div><h3>${esc(e.NombreCorto)}</h3><p>${esc(e.Sector)} · representa ${esc(e.RepNombre)}</p>
-        <p>RUC ${esc(e.Ruc)} · ${plural(e.OfertasActivas, 'oferta activa', 'ofertas activas')}</p>${e.NotaRevision ? `<p>Nota: ${esc(e.NotaRevision)}</p>` : ''}</div>
-        ${estado(e.Estado)}<div class="botones ancho"><button data-hacer="verificar" data-estado="verificada" data-id="${e.EmpresaId}">Verificar</button>
-        <button class="peligro" data-hacer="verificar" data-estado="rechazada" data-id="${e.EmpresaId}">Rechazar</button></div></li>`).join('')}</ul></div>`;
-  },
-
-  async auditor() {
-    const d = await pedir('auditoria'), ultimo = d.postulaciones[0]?.HistorialId ?? 0;
-    const cambio = h => `${h.EstadoAnterior ? esc(ESTADO[h.EstadoAnterior]) + ' → ' : ''}${esc(ESTADO[h.EstadoNuevo])}`;
-    const quien = x => x.UsuarioAppId ? 'N.º ' + x.UsuarioAppId : 'Sin usuario';
-    return `<div class="bloque"><h2>¿Se puede borrar el historial?</h2><p>Hay dos barreras: al auditor lo frena su permiso; al dueño de la base, el trigger INSTEAD OF.</p>
-        <div class="botones"><button class="peligro" data-hacer="alterar" data-rol="auditor" data-id="${ultimo}">Borrar como auditor</button>
-        <button class="peligro" data-hacer="alterar" data-rol="dueno" data-id="${ultimo}">Borrar como dueño de la base</button></div></div>
-      <div class="bloque"><h2>Cambios en las postulaciones</h2><p>Los últimos 40. Los escribe un trigger, no la interfaz.</p>
-        ${tabla(['Cuándo', 'Postulación', 'Cambio', 'Nota', 'Usuario'], d.postulaciones.map(h => [hora(h.FechaHora), `N.º ${h.PostulacionId} · ${esc(h.Titulo)}`, cambio(h), esc(h.Nota), quien(h)]))}</div>
-      <div class="bloque"><h2>Operaciones que fallaron</h2><p>Se registran después del ROLLBACK, para que no se pierdan.</p>
-        ${tabla(['Cuándo', 'Procedimiento', 'Error', 'Regla que se rompió', 'Usuario'], d.errores.map(x => [hora(x.FechaHora), `<code>${esc(x.Procedimiento)}</code>`, x.NumeroError, esc(x.Mensaje), quien(x)]))}</div>
-      <div class="bloque"><h2>Cambios en las empresas</h2>
-        ${tabla(['Cuándo', 'Empresa', 'Cambio', 'Nota', 'Usuario'], d.empresas.map(h => [hora(h.FechaHora), esc(h.Empresa), cambio(h), esc(h.Nota), quien(h)]))}</div>`;
-  },
-
-  async reportes() {
-    const d = await pedir('reportes');
-    const barras = (filas, nombre, valor, texto, ayuda) => {
-      const max = Math.max(...filas.map(valor), 1);
-      return `<div class="barras">${filas.map(f => `<span>${nombre(f)}</span><div title="${esc(ayuda(f))}"><i style="width:${valor(f) / max * 65}%"></i><b>${texto(f)}</b></div>`).join('')}</div>`;
-    };
-    const paso = f => f.Cambio.split(' → ').map(e => ESTADO[e] ?? e).join(' → ');
-    const maxMes = Math.max(...d.meses.map(m => m.Postulaciones), 1);
-    return `<div class="reportes">
-      <div class="bloque"><h2>Empresas con más postulaciones</h2><p>CTE con <code>RANK()</code> y porcentaje con <code>SUM() OVER ()</code>.</p>
-        ${barras(d.empresas, f => `${f.Puesto}.º ${esc(f.Empresa)}`, f => f.Postulaciones, f => `${f.Postulaciones} (${f.Pct ?? 0} %)`, f => `${f.Empresa}: ${f.Postulaciones} postulaciones`)}</div>
-      <div class="bloque"><h2>Días promedio entre etapas</h2><p><code>LAG()</code> compara cada paso de la auditoría con el anterior.</p>
-        ${barras(d.tiempos, f => esc(paso(f)), f => f.Dias, f => `${f.Dias}`, f => `Promedio de ${f.Casos} casos`)}</div>
-      <div class="bloque todo"><h2>Postulaciones por mes</h2><p>El acumulado se calcula con <code>SUM() OVER (ORDER BY mes)</code>.</p>
-        <div class="columnas">${d.meses.map(m => `<div title="${m.Postulaciones} en el mes, ${m.Acumulado} acumuladas"><b>${m.Postulaciones}</b><i style="height:${m.Postulaciones / maxMes * 85}%"></i></div>`).join('')}</div>
-        <div class="ejes">${d.meses.map(m => `<span>${new Date(m.Mes).toLocaleDateString('es-PE', { month: 'short', year: '2-digit' })}<br>Van ${m.Acumulado}</span>`).join('')}</div></div>
-      <div class="bloque todo"><h2>Hasta dónde llega cada carrera</h2><p>Dos CTE seguidas y <code>DENSE_RANK()</code> por tasa de aceptación.</p>
-        <div class="desliza"><table><thead><tr><th>Puesto</th><th>Carrera</th><th class="n">Postularon</th><th class="n">Revisión</th><th class="n">Entrevista</th><th class="n">Aceptados</th><th class="n">Tasa</th></tr></thead>
-        <tbody>${d.carreras.map(c => `<tr><td>${c.Puesto}.º</td><td>${esc(c.Carrera)}</td><td class="n">${c.Postularon}</td><td class="n">${c.Revision}</td><td class="n">${c.Entrevista}</td><td class="n">${c.Aceptados}</td><td class="n">${(100 * c.Aceptados / c.Postularon).toFixed(1)} %</td></tr>`).join('')}</tbody></table></div></div></div>`;
-  },
-
-  async permisos() {
-    const d = await pedir('permisos', {});
-    return `<div class="bloque"><h2>Qué puede hacer cada rol</h2><p>No es una tabla escrita a mano: cada celda acaba de ejecutarse en SQL Server con ese rol.</p>
-      <div class="desliza"><table class="matriz"><thead><tr><th>Intento</th>${d[0].celdas.map(c => `<th>${PANTALLAS.find(p => p[0] === c.rol)[1]}</th>`).join('')}</tr></thead>
-      <tbody>${d.map(f => `<tr><td><b>${esc(f.texto)}</b><code>${esc(f.sql)}</code></td>${f.celdas.map(c =>
-        `<td class="${c.permitido ? 'si' : 'no'}" title="${esc(c.mensaje ?? 'Permitido')}">${c.permitido ? 'Permitido' : 'Bloqueado'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
-      <button class="suave" data-hacer="repetir">Probar otra vez</button>
-      <p class="nota" style="margin-top:12px">Pasa el cursor sobre una celda bloqueada para leer el mensaje de SQL Server.</p>`;
-  }
-};
-
-/* ---------- Arranque y eventos ---------- */
+/* ---------- Dibujar ---------- */
 function fallo(e) {
-  $('#vista').innerHTML = `<div class="bloque"><h2>No se pudo leer la base</h2><p>${esc(e.message)}</p>
-    <p>Comprueba que el servicio de SQL Server esté iniciado. Si la base no existe o le faltan procedimientos, pulsa «Restaurar datos».</p>
-    <button data-hacer="reintentar">Reintentar</button></div>`;
+  $('#vista').innerHTML = `<section class="caja">${titulo('No se pudo leer la base', esc(e.message))}
+    <p style="margin-bottom:16px">Comprueba que el servicio de SQL Server esté iniciado. Si la base no existe o le faltan procedimientos, pulsa «Restaurar datos».</p>
+    <button data-hacer="reintentar">Reintentar</button></section>`;
 }
 
-async function dibujar() {
+async function dibujar(entrada) {
   const mio = ++turno;
-  $('#pestanas').innerHTML = PANTALLAS.map(([id, t]) => `<button data-pantalla="${id}" ${id === pantalla ? 'aria-current="page"' : ''}>${t}</button>`).join('');
+  const enlace = ([id, t]) => `<a href="#${id}" ${id === pantalla ? 'aria-current="page"' : ''}>${icono(id)}${t}</a>`;
+  $('#navegacion').innerHTML = `<span>Entrar como</span>${PANTALLAS.slice(0, 5).map(enlace).join('')}<span>Ver</span>${PANTALLAS.slice(5).map(enlace).join('')}`;
+  document.title = `${PANTALLAS.find(p => p[0] === pantalla)[1]} | TalentoMDD`;
+  if (!personas.length) return;
+  if (entrada) $('#progreso').hidden = false;
   try {
-    const html = await VISTAS[pantalla]();
-    if (mio === turno) $('#vista').innerHTML = html;
+    const [banda, html] = await VISTAS[pantalla]();
+    if (mio !== turno) return;
+    $('#cabecera').innerHTML = banda;
+    $('#vista').innerHTML = html;
+    if (entrada) { $('#vista').classList.remove('aparece'); void $('#vista').offsetWidth; $('#vista').classList.add('aparece'); }
   } catch (e) { if (mio === turno) fallo(e); }
+  if (entrada && mio === turno) $('#progreso').hidden = true;
 }
 
 async function iniciar() {
+  const c = $('#conexion');
   try {
     const s = await pedir('estado');
     if (!s.datos.Lista) throw new Error('A la base le faltan los procedimientos de la interfaz (sql/10_procedimientos_consulta.sql).');
@@ -233,26 +370,44 @@ async function iniciar() {
       docente: primero(p => p.Rol === 'docente'),
       admin: primero(p => p.Rol === 'admin')
     };
-    $('#conexion').textContent = `Conectada a ${s.baseDatos} en ${s.servidor}`;
-    $('#conexion').className = 'si';
-    await dibujar();
+    c.textContent = `Conectada a ${s.baseDatos}`;
+    c.className = 'si';
+    await dibujar(true);
   } catch (e) {
-    $('#conexion').textContent = 'Sin conexión con la base';
-    $('#conexion').className = 'no';
+    c.textContent = 'Sin conexión con la base';
+    c.className = 'no';
+    await dibujar();
     fallo(e);
   }
 }
 
-$('#pestanas').addEventListener('click', e => {
-  const b = e.target.closest('[data-pantalla]');
-  if (!b) return;
-  pantalla = b.dataset.pantalla;
-  dibujar();
-  scrollTo(0, 0);
+/* ---------- Eventos ---------- */
+function leerRuta() {
+  const id = location.hash.slice(1);
+  return PANTALLAS.some(p => p[0] === id) ? id : 'estudiante';
+}
+addEventListener('hashchange', () => { pantalla = leerRuta(); scrollTo(0, 0); dibujar(true); });
+
+$('[data-salto]').addEventListener('click', e => { e.preventDefault(); $('#vista').focus(); });
+$('#aviso').addEventListener('click', () => { $('#panel').scrollIntoView({ block: 'start' }); $('#aviso').hidden = true; });
+$('#panel').addEventListener('click', e => {
+  const b = e.target.closest('[data-operacion]');
+  if (b) { mostrarOperacion(Number(b.dataset.operacion)); $('#panel').scrollTop = 0; }
 });
 
-$('#vista').addEventListener('change', e => {
-  if (e.target.id === 'persona') { elegido[pantalla] = Number(e.target.value); dibujar(); }
+document.addEventListener('change', e => {
+  if (e.target.id === 'persona') { elegido[pantalla] = Number(e.target.value); dibujar(true); }
+  else if (e.target.dataset.mover && e.target.value) {
+    const est = e.target.value;
+    e.target.value = '';
+    mover(Number(e.target.dataset.mover), est);
+  }
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id !== 'buscar') return;
+  const t = sinTildes(e.target.value.trim());
+  $$('#vista [data-buscable]').forEach(f => { f.hidden = !sinTildes(f.textContent).includes(t); });
 });
 
 $('#vista').addEventListener('click', async e => {
@@ -262,20 +417,46 @@ $('#vista').addEventListener('click', async e => {
   switch (b.dataset.hacer) {
     case 'postular': return operar('postular', { actorId: elegido[pantalla], objetivoId: id, rol: pantalla }, 'Postular');
     case 'retirar': return operar('retirar', { actorId: elegido.estudiante, objetivoId: id }, 'Retirar postulación', 'p' + id);
-    case 'estado': {
-      const nota = est === 'rechazado' ? await pedirMotivo('Rechazar postulación') : '';
-      if (nota !== null) operar('cambiar-estado', { actorId: elegido.empresa, objetivoId: id, estado: est, nota }, `Pasar a «${ESTADO[est]}»`, 'p' + id);
-      return;
-    }
     case 'verificar': {
       const nota = est === 'rechazada' ? await pedirMotivo('Rechazar empresa') : '';
       if (nota !== null) operar('verificar', { actorId: elegido.admin, objetivoId: id, estado: est, nota }, est === 'verificada' ? 'Verificar empresa' : 'Rechazar empresa', 'e' + id);
       return;
     }
     case 'alterar': return operar('alterar-auditoria', { objetivoId: id, rol: b.dataset.rol }, 'Borrar historial');
-    case 'repetir': return dibujar();
+    case 'elegir': vista[b.dataset.grupo] = b.dataset.valor; return dibujar();
+    case 'oferta': vista.oferta[elegido.empresa] = id; return dibujar();
+    case 'celda': vista.celda = b.dataset.valor; return dibujar();
+    case 'repetir': return dibujar(true);
     case 'reintentar': return iniciar();
   }
+});
+
+/* Arrastrar postulantes entre etapas */
+let arrastrada = null;
+const zonaDe = e => arrastrada && e.target.closest('[data-soltar]');
+$('#vista').addEventListener('dragstart', e => {
+  const f = e.target.closest('.ficha[draggable]');
+  if (!f) return;
+  arrastrada = f;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', f.dataset.id);
+  $('.tablero').classList.add('arrastrando');
+});
+$('#vista').addEventListener('dragover', e => {
+  const z = zonaDe(e);
+  $$('.encima').forEach(x => { if (x !== z) x.classList.remove('encima'); });
+  if (z?.dataset.soltar && !z.contains(arrastrada)) { e.preventDefault(); z.classList.add('encima'); }
+});
+$('#vista').addEventListener('drop', e => {
+  const z = zonaDe(e);
+  if (!z?.dataset.soltar) return;
+  e.preventDefault();
+  mover(Number(arrastrada.dataset.id), z.dataset.soltar);
+});
+document.addEventListener('dragend', () => {
+  arrastrada = null;
+  $('.tablero')?.classList.remove('arrastrando');
+  $$('.encima').forEach(x => x.classList.remove('encima'));
 });
 
 $('#restaurar').addEventListener('click', async e => {
@@ -283,11 +464,14 @@ $('#restaurar').addEventListener('click', async e => {
   const b = e.target;
   b.disabled = true;
   b.textContent = 'Restaurando…';
-  try { await pedir('restaurar', {}); panelInicial(); await iniciar(); }
+  $('#progreso').hidden = false;
+  try { await pedir('restaurar', {}); panelInicial(); vista.oferta = {}; await iniciar(); }
   catch (x) { fallo(x); }
+  $('#progreso').hidden = true;
   b.disabled = false;
   b.textContent = 'Restaurar datos';
 });
 
+pantalla = leerRuta();
 panelInicial();
 iniciar();
