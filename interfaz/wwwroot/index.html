@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TalentoMDD</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2300463c'/%3E%3Cpath d='M8 9h16v4h-6v11h-4V13H8z' fill='%23e6f5c8'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header>
+  <div class="marca">
+    <h1>TalentoMDD</h1>
+    <p>Prácticas y empleo para estudiantes y egresados de la UNAMAD</p>
+  </div>
+  <div class="conexion">
+    <span id="conexion" role="status">Conectando con la base…</span>
+    <button id="restaurar" class="claro">Restaurar datos</button>
+  </div>
+  <nav id="pestanas" aria-label="Pantallas"></nav>
+</header>
+
+<main>
+  <section id="vista"></section>
+  <aside id="panel" aria-label="Lo que pasó en la base de datos">
+    <h2>En la base de datos</h2>
+    <div id="operacion" aria-live="polite"></div>
+    <div id="anteriores"></div>
+  </aside>
+</main>
+
+<dialog id="motivo" aria-labelledby="motivo-titulo">
+  <form method="dialog">
+    <h2 id="motivo-titulo">Rechazar</h2>
+    <label for="motivo-texto">Motivo del rechazo</label>
+    <textarea id="motivo-texto" rows="3" maxlength="500"></textarea>
+    <p class="nota">Si lo dejas vacío, la base rechazará la operación: el motivo es obligatorio.</p>
+    <div class="botones"><button value="no" class="suave">Cancelar</button><button value="si" class="peligro">Rechazar</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirmar" aria-labelledby="confirmar-titulo">
+  <form method="dialog">
+    <h2 id="confirmar-titulo">¿Restaurar los datos de prueba?</h2>
+    <p>Se borra la base y se vuelve a crear con los datos iniciales. Se pierde todo lo hecho en la interfaz y en SSMS, y las ventanas de SSMS conectadas a ella se desconectan.</p>
+    <div class="botones"><button value="no" class="suave">Cancelar</button><button value="si" class="peligro">Borrar y restaurar</button></div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
