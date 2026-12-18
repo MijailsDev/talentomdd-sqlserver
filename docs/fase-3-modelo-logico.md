@@ -36,7 +36,7 @@ erDiagram
     }
     Academico_Usuario {
         int UsuarioId PK
-        varchar Rol "CHECK 5 roles"
+        varchar Rol "CHECK 6 valores"
         nvarchar Correo UK "CHECK @unamad.edu.pe"
         char CodigoEstudiante UK
         int CarreraId FK

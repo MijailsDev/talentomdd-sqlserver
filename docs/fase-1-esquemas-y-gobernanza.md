@@ -184,6 +184,8 @@ Para verlo en movimiento, rol por rol, abre la [página interactiva de diagramas
 
 Los DENY 12 a 14 se declaran en `sql/05_procedimientos_acid.sql`, después de crear los procedimientos.
 
+**Inicio de sesión.** Antes de saber quién es la persona, la aplicación usa `rol_acceso`, un rol técnico que no lee ninguna tabla: solo puede ejecutar `Academico.usp_IniciarSesion` y `Academico.usp_MiCuenta`. La contraseña se compara dentro de la base y su hash nunca sale.
+
 ## 5. Cómo se comprueba
 
 `sql/08_pruebas.sql` usa usuarios de demostración sin login (`demo_estudiante`, `demo_empresa`, `demo_admin`, etc.) y `EXECUTE AS USER` para demostrar que cada DENY devuelve el error 229/230 de permiso denegado.

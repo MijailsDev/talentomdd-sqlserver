@@ -7,7 +7,7 @@ namespace TalentoMDD.Web;
 
 using Fila = Dictionary<string, object?>;
 
-/// <summary>Acceso a SQL Server. Toda consulta se ejecuta con los permisos del rol elegido.</summary>
+/// <summary>Acceso a SQL Server. Toda consulta se ejecuta con los permisos del rol de la sesión.</summary>
 public class Base(IConfiguration config, IWebHostEnvironment entorno)
 {
     public string Servidor => config["Servidor"] ?? "localhost";

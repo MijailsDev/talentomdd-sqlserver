@@ -136,3 +136,75 @@ ALTER ROLE rol_empresa    ADD MEMBER demo_empresa;
 ALTER ROLE rol_admin      ADD MEMBER demo_admin;
 ALTER ROLE rol_auditor    ADD MEMBER demo_auditor;
 GO
+
+/* ---------------------------------------------------------------------
+   Inicio de sesión
+   Antes de identificarse, la aplicación usa rol_acceso: un rol técnico
+   que no lee ninguna tabla y solo puede ejecutar los dos procedimientos
+   de abajo. La contraseña se compara dentro de la base y nunca sale.
+   --------------------------------------------------------------------- */
+-- Hash con sal: 16 bytes al azar + SHA-256. Dos contraseñas iguales dan resultados distintos.
+CREATE FUNCTION Academico.fn_ClaveHash (@Clave NVARCHAR(128), @Sal VARBINARY(16))
+RETURNS VARBINARY(64)
+AS
+BEGIN
+    RETURN @Sal + HASHBYTES('SHA2_256', @Sal + CAST(@Clave AS VARBINARY(256)));
+END
+GO
+
+-- Datos de la cuenta que la interfaz necesita para saludar y orientar (sin datos sensibles)
+CREATE PROCEDURE Academico.usp_MiCuenta
+    @UsuarioId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT u.UsuarioId, u.Rol, CONCAT(u.Nombres, N' ', u.Apellidos) AS Nombre, c.Nombre AS Carrera, u.Ciclo,
+           IIF(u.CvRuta IS NULL, 0, 1) AS TieneCv
+    FROM Academico.Usuario AS u
+    LEFT JOIN Academico.Carrera AS c ON c.CarreraId = u.CarreraId
+    WHERE u.UsuarioId = @UsuarioId AND u.Activo = 1;
+END
+GO
+
+-- El mensaje es el mismo si falla el correo o la contraseña: así no se sabe qué correos existen
+CREATE PROCEDURE Academico.usp_IniciarSesion
+    @Correo NVARCHAR(254),
+    @Clave  NVARCHAR(128)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @UsuarioId INT, @ClaveHash VARBINARY(64), @Parametros NVARCHAR(1000) = CONCAT(N'Correo=', @Correo);
+
+    BEGIN TRY
+        IF (SELECT COUNT(*) FROM Auditoria.ErrorTransaccion
+            WHERE Procedimiento = N'Academico.usp_IniciarSesion' AND NumeroError = 50401
+              AND Parametros = @Parametros AND FechaHora > DATEADD(MINUTE, -5, SYSDATETIME())) >= 5
+            THROW 50402, N'Demasiados intentos fallidos. Espera 5 minutos.', 1;
+
+        SELECT @UsuarioId = UsuarioId, @ClaveHash = ClaveHash
+        FROM Academico.Usuario
+        WHERE Correo = @Correo AND Activo = 1;
+
+        IF @ClaveHash IS NULL OR @Clave IS NULL
+           OR @ClaveHash <> Academico.fn_ClaveHash(@Clave, CAST(SUBSTRING(@ClaveHash, 1, 16) AS VARBINARY(16)))
+            THROW 50401, N'El correo o la contraseña no son correctos.', 1;
+    END TRY
+    BEGIN CATCH
+        -- Se anota el correo del intento, nunca la contraseña
+        IF ERROR_NUMBER() = 50401
+            EXEC Auditoria.usp_RegistrarError N'Academico.usp_IniciarSesion', @Parametros;
+        THROW;
+    END CATCH;
+
+    EXEC Academico.usp_MiCuenta @UsuarioId;
+END
+GO
+
+CREATE ROLE rol_acceso;       -- rol técnico: solo sirve para identificarse
+CREATE USER demo_acceso WITHOUT LOGIN;
+ALTER ROLE rol_acceso ADD MEMBER demo_acceso;
+GRANT EXECUTE ON Academico.usp_IniciarSesion TO rol_acceso;
+GRANT EXECUTE ON Academico.usp_MiCuenta      TO rol_acceso;
+GO

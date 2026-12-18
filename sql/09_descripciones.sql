@@ -40,6 +40,7 @@ INSERT INTO @D (Esquema, Tipo, Objeto, Texto) VALUES
 (N'Auditoria', 'TABLE', N'UsuarioRolHistorial',  N'Historial de los cambios de rol de los usuarios.'),
 (N'Auditoria', 'TABLE', N'ErrorTransaccion',     N'Operaciones que fallaron y terminaron en ROLLBACK.'),
 -- Procedimientos
+(N'Academico', 'PROCEDURE', N'usp_IniciarSesion',        N'Comprueba el correo y la contraseña. Tras 5 fallos en 5 minutos bloquea el intento.'),
 (N'Bolsa', 'PROCEDURE', N'usp_Postular',                 N'Operación crítica 1: un estudiante postula a una oferta. Revisa 11 reglas.'),
 (N'Bolsa', 'PROCEDURE', N'usp_CambiarEstadoPostulacion', N'Operación crítica 2: la empresa avanza, acepta o rechaza una postulación.'),
 (N'Bolsa', 'PROCEDURE', N'usp_VerificarEmpresa',         N'Operación crítica 3: el administrador verifica o rechaza una empresa.'),
