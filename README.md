@@ -1,72 +1,118 @@
-# TalentoMDD · Base de datos en SQL Server
+# TalentoMDD: base de datos e interfaz
 
-Proyecto grupal de Base de Datos (2.ª unidad): diseño en **SQL Server** de la base de datos de TalentoMDD,
-un portal de empleabilidad que conecta a estudiantes y egresados de la UNAMAD con empresas verificadas.
+Proyecto grupal de Base de Datos (2.ª unidad). TalentoMDD es un portal de empleabilidad que conecta a estudiantes
+y egresados de la UNAMAD con empresas verificadas. Este repositorio tiene las dos partes del proyecto:
 
-Sigue las fases del **Taller Práctico: Arquitectura y Reglas de Negocio** del curso.
-
-## Contenido
-
-| Fase del taller | Documento | Scripts |
+| Parte | Carpeta | Tecnología |
 |---|---|---|
-| 1 · Esquemas y gobernanza | [docs/fase-1-esquemas-y-gobernanza.md](docs/fase-1-esquemas-y-gobernanza.md) | `sql/01_esquemas.sql`, `sql/02_tablas.sql`, `sql/03_seguridad_roles.sql` |
-| 2 · Reglas de negocio y ACID | [docs/fase-2-matriz-reglas-de-negocio.md](docs/fase-2-matriz-reglas-de-negocio.md) | `sql/04_triggers_auditoria.sql`, `sql/05_procedimientos_acid.sql` |
-| 3 · Modelo entidad-relación core | [docs/fase-3-modelo-logico.md](docs/fase-3-modelo-logico.md) | `sql/06_datos_prueba.sql`, `sql/07_consultas_analiticas.sql` |
-| Pruebas | — | `sql/08_pruebas.sql` (51 pruebas) |
-| Presentación | Guía comentada, paso a paso: [presentacion/Presentacion_TalentoMDD.sql](presentacion/Presentacion_TalentoMDD.sql) | `sql/09_descripciones.sql` (explicaciones guardadas en la base) |
-| Interfaz web | [Cómo abrirla](#interfaz-web) | `interfaz/` (C#), `sql/10_procedimientos_consulta.sql` |
-| 4 · Auditoría cruzada | Se hace en clase con otro grupo | — |
+| **1. Base de datos** | [`sql/`](sql) | SQL Server (T-SQL) |
+| **2. Interfaz** | [`interfaz/`](interfaz) | C# con ASP.NET Core, HTML, CSS y JavaScript |
 
-**Diagramas interactivos:** abre [docs/diagramas.html](docs/diagramas.html) en el navegador. Tiene el mapa de accesos por rol (Fase 1), el simulador de transacciones con COMMIT/ROLLBACK (Fase 2) y el modelo ER con las consultas analíticas (Fase 3). Los documentos de cada fase también traen diagramas Mermaid con estilo.
+![Un egresado postula a una oferta y el panel muestra el COMMIT y las filas guardadas](docs/capturas/estudiante.png)
 
-Por qué el modelo es como es: [docs/decisiones-de-diseno.md](docs/decisiones-de-diseno.md).
+## Cómo ejecutar el proyecto
 
-## Resumen
+Requisitos: Windows, SQL Server 2019 o superior con `sqlcmd`, y el [SDK de .NET 9](https://dotnet.microsoft.com/download/dotnet/9.0).
+La primera vez hace falta internet para descargar un paquete de .NET.
+
+Desde la carpeta del repositorio, en PowerShell:
+
+**1. Crear la base de datos con los datos de prueba**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\ejecutar.ps1 -SinPruebas
+```
+
+**2. Abrir la interfaz**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\interfaz.ps1
+```
+
+Se abre en `http://localhost:5080`. Para entrar, basta un clic en una de las **cuentas de prueba** de la pantalla de inicio.
+
+> El primer comando borra la base `TalentoMDD` si ya existe y la crea de nuevo en `localhost`, con autenticación de Windows.
+> Para otro servidor, agrega `-Servidor "MI-PC\SQLEXPRESS"` al primer comando y cambia `Servidor` en `interfaz/appsettings.json`.
+
+## Parte 1: base de datos
 
 - **3 esquemas:** `Academico` (personas y carreras), `Bolsa` (empresas, ofertas y postulaciones) y `Auditoria` (rastro inmutable). 18 tablas con claves foráneas que cruzan los esquemas.
-- **5 roles:** estudiante, docente, empresa, admin y auditor, con 14 grupos de `DENY` sobre información sensible.
+- **5 roles:** estudiante, docente, empresa, admin y auditor, con 14 grupos de `DENY` sobre información sensible. Un rol técnico, `rol_acceso`, solo sirve para iniciar sesión.
 - **3 operaciones ACID:** postular, cambiar el estado de una postulación y verificar una empresa, con `TRY…CATCH`, `ROLLBACK` y bloqueos para la concurrencia.
 - **9 triggers:** 3 `AFTER` de historial y 6 `INSTEAD OF` para bajas lógicas e inmutabilidad de la auditoría.
 - **7 consultas analíticas:** con CTE (una recursiva) y funciones de ventana.
 
-## Cómo ejecutarlo
+| Fase del taller | Documento | Scripts |
+|---|---|---|
+| 1. Esquemas y gobernanza | [Esquemas, roles y DENY](docs/fase-1-esquemas-y-gobernanza.md) | `01_esquemas`, `02_tablas`, `03_seguridad_roles` |
+| 2. Reglas de negocio y ACID | [Matriz de reglas de negocio](docs/fase-2-matriz-reglas-de-negocio.md) | `04_triggers_auditoria`, `05_procedimientos_acid` |
+| 3. Modelo entidad-relación | [Modelo lógico](docs/fase-3-modelo-logico.md) | `06_datos_prueba`, `07_consultas_analiticas` |
+| 4. Auditoría cruzada | [Ficha de revisión](informe/Fase4-Ficha-Revision.pdf) | Se hace en clase con otro grupo |
 
-Requisitos: SQL Server 2019 o superior y `sqlcmd`. Desde la raíz del repositorio, en PowerShell:
+Además:
 
-```powershell
-.\scripts\ejecutar.ps1
-```
+- **Pruebas:** `08_pruebas.sql` comprueba 56 casos de reglas, permisos, triggers e inicio de sesión.
+- **Explicación paso a paso:** [Presentacion_TalentoMDD.sql](presentacion/Presentacion_TalentoMDD.sql), para abrir en SSMS.
+- **Diagramas interactivos:** [docs/diagramas.html](docs/diagramas.html), para abrir en el navegador.
+- **Informe:** [Documentacion-TalentoMDD.pdf](informe/Documentacion-TalentoMDD.pdf).
+- **Decisiones de diseño:** [por qué el modelo es como es](docs/decisiones-de-diseno.md).
 
-El script borra y vuelve a crear la base `TalentoMDD` en `localhost` (autenticación de Windows) y
-ejecuta los archivos de `sql/` en orden. Para otro servidor: `.\scripts\ejecutar.ps1 -Servidor "MI-PC\SQLEXPRESS"`.
-
-También se pueden abrir los archivos en SSMS o Azure Data Studio y ejecutarlos uno por uno, en orden.
-Con `sqlcmd` a mano, usa `-I` (`QUOTED_IDENTIFIER ON`, necesario para los índices filtrados) y `-f 65001` (UTF-8).
-
-`08_pruebas.sql` termina con una tabla de resultados (`OK` / `FALLA`) y modifica los datos de prueba:
-vuelve a correr `ejecutar.ps1` para empezar de cero. Con `-SinPruebas` se crea la base sin ejecutarlas.
-
-## Interfaz web
-
-Muestra el funcionamiento de la base: se entra como estudiante, docente, empresa, administrador o auditor,
-y cada operación enseña el procedimiento ejecutado, si terminó en `COMMIT` o `ROLLBACK` y las filas que se guardaron.
-
-Requisitos: la base creada con `ejecutar.ps1` y el SDK de .NET 9. Luego:
+### Ejecutar las pruebas
 
 ```powershell
-.\scripts\interfaz.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\ejecutar.ps1
 ```
 
-Se abre en `http://localhost:5080` y solo funciona en la misma computadora. Usa la sesión de Windows, así que no hay contraseñas.
-Para otro servidor, cambia `Servidor` en `interfaz/appsettings.json`. Es una demostración: la persona se elige de una lista, sin inicio de sesión.
+Crea la base desde cero y muestra una tabla con `OK` o `FALLA` en cada caso. Las pruebas modifican los datos:
+para volver a los iniciales, repite el comando con `-SinPruebas`.
 
-## Estructura
+Los scripts también se pueden ejecutar uno por uno en SSMS, en orden. Con `sqlcmd` a mano, usa `-I`
+(`QUOTED_IDENTIFIER ON`, necesario para los índices filtrados) y `-f 65001` (UTF-8).
+
+## Parte 2: interfaz
+
+Cada persona inicia sesión y ve solo las pantallas de su rol. A la derecha, el panel **En la base de datos** enseña
+el procedimiento que se ejecutó, si terminó en `COMMIT` o `ROLLBACK` y qué filas se guardaron.
+
+| Cuenta | Qué puede hacer |
+|---|---|
+| Estudiante o egresado | Ver ofertas, postular y seguir sus postulaciones |
+| Docente | Ver ofertas y el directorio. Si intenta postular, la base lo impide |
+| Empresa | Mover a sus postulantes entre etapas, aceptar o rechazar |
+| Administrador | Verificar empresas, ver los reportes y los permisos |
+| Auditor | Leer la auditoría y comprobar que no se puede borrar |
+
+**Pantalla de entrada**
+
+![Pantalla de entrada con correo, contraseña y cuentas de prueba](docs/capturas/entrada.png)
+
+**Empresa:** la base rechaza aceptar a alguien que no pasó por una entrevista
+
+![Tablero de postulantes con un ROLLBACK en el panel](docs/capturas/empresa.png)
+
+**Reportes:** consultas con CTE y funciones de ventana
+
+![Reportes con gráficos de barras](docs/capturas/reportes.png)
+
+### Inicio de sesión
+
+- La contraseña se comprueba dentro de SQL Server (`Academico.usp_IniciarSesion`). La base guarda una sal y un hash SHA-256, nunca la contraseña.
+- Tras 5 intentos fallidos en 5 minutos, ese correo queda bloqueado. Cada fallo se anota en `Auditoria.ErrorTransaccion`.
+- El servidor toma la identidad de la sesión, así que nadie puede actuar en nombre de otra persona cambiando la petición.
+- La pantalla de entrada muestra **cuentas de prueba**, todas ficticias. Están en `interfaz/appsettings.json`; si se borra `CuentasDePrueba`, dejan de mostrarse.
+
+Es una demostración. Para usarla en internet harían falta HTTPS, un hash lento (como Argon2) y quitar el botón **Restaurar datos**, que borra y vuelve a crear la base sin pedir sesión.
+
+## Carpetas
 
 ```
-docs/         documentos de cada fase (matrices, mapas y diagramas en Mermaid)
-sql/          scripts T-SQL numerados en el orden de ejecución
+sql/          base de datos: scripts T-SQL numerados en orden de ejecución
+interfaz/     interfaz web
+  Program.cs    rutas, sesión y control por rol
+  Base.cs       conexión con SQL Server
+  wwwroot/      páginas, estilos y JavaScript
+scripts/      comandos para crear la base y abrir la interfaz
+docs/         documentos de cada fase, diagramas y capturas
+informe/      informe del taller y ficha de la Fase 4
 presentacion/ SQL comentado para exponer el proyecto
-informe/      informe del taller y ficha de revisión de la Fase 4
-interfaz/     interfaz web en C# (ASP.NET Core)
-scripts/      ejecutar.ps1: crea la base completa y corre las pruebas; interfaz.ps1: abre la interfaz
 ```

@@ -36,11 +36,11 @@ CREATE TABLE Academico.Carrera (
 CREATE TABLE Academico.Usuario (
     UsuarioId        INT IDENTITY(1,1) CONSTRAINT PK_Usuario PRIMARY KEY,
     Rol              VARCHAR(10)   NOT NULL CONSTRAINT DF_Usuario_Rol DEFAULT ('estudiante')
-                     CONSTRAINT CK_Usuario_Rol CHECK (Rol IN ('estudiante', 'egresado', 'docente', 'empresa', 'admin')),
+                     CONSTRAINT CK_Usuario_Rol CHECK (Rol IN ('estudiante', 'egresado', 'docente', 'empresa', 'admin', 'auditor')),
     Nombres          NVARCHAR(80)  NOT NULL,
     Apellidos        NVARCHAR(80)  NOT NULL,
     Correo           NVARCHAR(254) NOT NULL CONSTRAINT UQ_Usuario_Correo UNIQUE,
-    ClaveHash        VARBINARY(64) NULL,               -- dato sensible: nadie lo lee
+    ClaveHash        VARBINARY(64) NULL,               -- dato sensible: sal + hash, nadie lo lee
     CodigoEstudiante CHAR(8)       NULL,
     Telefono         VARCHAR(20)   NULL,               -- dato sensible
     CarreraId        INT           NULL CONSTRAINT FK_Usuario_Carrera REFERENCES Academico.Carrera (CarreraId),

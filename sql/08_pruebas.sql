@@ -331,6 +331,40 @@ BEGIN TRY EXEC Bolsa.usp_CambiarEstadoPostulacion @ActorId = @Admin, @Postulacio
 INSERT INTO #R VALUES (N'Permisos', N'Auditor ejecuta una operación', N'DENY EXECUTE (229)', IIF(@e IS NULL, N'la ejecutó', CONCAT(@e, N': ', @m)), IIF(@e = 229, 1, 0));
 
 /* ---------------------------------------------------------------------
+   Inicio de sesión (con el rol técnico demo_acceso)
+   --------------------------------------------------------------------- */
+DECLARE @Cuenta TABLE (UsuarioId INT, Rol VARCHAR(10), Nombre NVARCHAR(170), Carrera NVARCHAR(150), Ciclo TINYINT, TieneCv BIT);
+
+SET @e = NULL; EXECUTE AS USER = 'demo_acceso';
+BEGIN TRY INSERT INTO @Cuenta EXEC Academico.usp_IniciarSesion N'rquispe.prueba@unamad.edu.pe', N'demo-docente'; END TRY BEGIN CATCH SET @e = ERROR_NUMBER(); SET @m = ERROR_MESSAGE(); END CATCH; REVERT;
+INSERT INTO #R VALUES (N'Inicio de sesión', N'Correo y contraseña correctos', N'devuelve la cuenta', IIF(@e IS NULL, (SELECT Nombre FROM @Cuenta), CONCAT(@e, N': ', @m)), IIF((SELECT UsuarioId FROM @Cuenta) = @Docente, 1, 0));
+
+SET @n = (SELECT COUNT(*) FROM Auditoria.ErrorTransaccion WHERE NumeroError = 50401);
+SET @e = NULL; EXECUTE AS USER = 'demo_acceso';
+BEGIN TRY EXEC Academico.usp_IniciarSesion N'rquispe.prueba@unamad.edu.pe', N'DEMO-docente'; END TRY BEGIN CATCH SET @e = ERROR_NUMBER(); SET @m = ERROR_MESSAGE(); END CATCH; REVERT;
+SET @x = (SELECT COUNT(*) FROM Auditoria.ErrorTransaccion WHERE NumeroError = 50401) - @n;
+INSERT INTO #R VALUES (N'Inicio de sesión', N'Contraseña incorrecta (distingue mayúsculas)', N'50401 y queda en la auditoría', CONCAT(@e, N' · anotados: ', @x), IIF(@e = 50401 AND @x = 1, 1, 0));
+
+SET @n = 1; EXECUTE AS USER = 'demo_acceso';
+WHILE @n <= 6
+BEGIN
+    SET @e = NULL;
+    BEGIN TRY EXEC Academico.usp_IniciarSesion N'nadie@unamad.edu.pe', N'x'; END TRY BEGIN CATCH SET @e = ERROR_NUMBER(); END CATCH;
+    IF @n = 5 SET @x = @e;
+    SET @n += 1;
+END;
+REVERT;
+INSERT INTO #R VALUES (N'Inicio de sesión', N'Sexto intento fallido en 5 minutos', N'50402 (bloqueado)', CONCAT(N'quinto: ', @x, N' · sexto: ', @e), IIF(@x = 50401 AND @e = 50402, 1, 0));
+
+SET @e = NULL; EXECUTE AS USER = 'demo_acceso';
+BEGIN TRY SELECT @n = COUNT(*) FROM Academico.Usuario; END TRY BEGIN CATCH SET @e = ERROR_NUMBER(); SET @m = ERROR_MESSAGE(); END CATCH; REVERT;
+INSERT INTO #R VALUES (N'Inicio de sesión', N'El rol de acceso lee la tabla de usuarios', N'sin permiso (229)', IIF(@e IS NULL, N'la leyó', CONCAT(@e, N': ', @m)), IIF(@e = 229, 1, 0));
+
+SET @x = (SELECT COUNT(ClaveHash) FROM Academico.Usuario);
+SET @y = (SELECT COUNT(DISTINCT SUBSTRING(ClaveHash, 1, 16)) FROM Academico.Usuario);
+INSERT INTO #R VALUES (N'Inicio de sesión', N'Cada contraseña tiene su propia sal', N'tantas sales como claves', CONCAT(@y, N' de ', @x), IIF(@x = @y, 1, 0));
+
+/* ---------------------------------------------------------------------
    Resultado
    --------------------------------------------------------------------- */
 SELECT Id, Grupo, IIF(OK = 1, 'OK', 'FALLA') AS Resultado, Prueba, Esperado, Obtenido FROM #R ORDER BY Id;

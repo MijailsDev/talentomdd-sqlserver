@@ -27,18 +27,20 @@ const TRAZO = {
 };
 const icono = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${TRAZO[n]}</svg>`;
 
-const PANTALLAS = [['estudiante', 'Estudiante'], ['docente', 'Docente'], ['empresa', 'Empresa'], ['admin', 'Administrador'],
-                   ['auditor', 'Auditor'], ['reportes', 'Reportes'], ['permisos', 'Permisos']];
+const ROL = { estudiante: 'Estudiante', egresado: 'Egresado', docente: 'Docente', empresa: 'Empresa', admin: 'Administrador', auditor: 'Auditor' };
+const PANTALLAS = { estudiante: 'Ofertas', docente: 'Ofertas', empresa: 'Postulantes', admin: 'Empresas', auditor: 'Auditoría', reportes: 'Reportes', permisos: 'Permisos' };
+// Solo ordena el menú: el servidor y la base vuelven a comprobar el rol en cada petición
+const VE = { estudiante: ['estudiante'], egresado: ['estudiante'], docente: ['docente'], empresa: ['empresa'],
+             admin: ['admin', 'reportes', 'permisos'], auditor: ['auditor', 'permisos'] };
 
-let pantalla = 'estudiante', personas = [], elegido = {}, operaciones = [], turno = 0;
+let pantalla = '', yo = null, operaciones = [], turno = 0;
 // Lo que la persona eligió en cada pantalla: se conserva al volver a dibujar
-const vista = { ofertas: 'todas', registro: 'postulaciones', oferta: {}, celda: null };
+const vista = { ofertas: 'todas', registro: 'postulaciones', oferta: 0, celda: null };
 
 /* ---------- Piezas ---------- */
 const estado = e => `<span class="estado ${esc(e)}">${esc(ESTADO[e] ?? e)}</span>`;
 const vacio = t => `<p class="vacio">${t}</p>`;
 const nivel = p => p.Rol === 'egresado' ? 'egresado' : `ciclo ${p.Ciclo}`;
-const persona = id => personas.find(p => p.UsuarioId === id);
 const iniciales = t => t.split(/\s+/).filter(p => /^[A-ZÁÉÍÓÚÑ]/.test(p)).slice(0, 2).map(p => p[0]).join('');
 const logo = t => `<span class="logo t${[...t].reduce((n, c) => n + c.charCodeAt(0), 0) % 4}" aria-hidden="true">${esc(iniciales(t))}</span>`;
 const check = (ok, texto) => `<li class="${ok ? 'bien' : 'mal'}">${icono(ok ? 'si' : 'no')}<span>${esc(texto)}</span></li>`;
@@ -54,16 +56,9 @@ const buscador = t => `<input id="buscar" type="search" placeholder="${t}" aria-
 const avisos = lista => `<section>${titulo('Notificaciones')}${lista.length ? `<ul class="avisos">${lista.map(a =>
   `<li>${icono('aviso')}<div><strong>${esc(a.Titulo)}</strong><p>${esc(a.Cuerpo)}</p></div><time>${fecha(a.CreadoEn)}</time></li>`).join('')}</ul>` : vacio('Todavía no hay notificaciones.')}</section>`;
 
-function selector(roles, texto, porCarrera) {
-  const gente = personas.filter(p => roles.includes(p.Rol));
-  const opcion = p => `<option value="${p.UsuarioId}" ${p.UsuarioId === elegido[pantalla] ? 'selected' : ''}>${esc(texto(p))}</option>`;
-  const opciones = porCarrera ? [...new Set(gente.map(p => p.Carrera))].map(c =>
-    `<optgroup label="${esc(c)}">${gente.filter(p => p.Carrera === c).map(opcion).join('')}</optgroup>`).join('') : gente.map(opcion).join('');
-  return `<div class="cambiar"><label for="persona">Entrar como</label><select id="persona">${opciones}</select></div>`;
-}
-
-const cabecera = (cara, nombre, detalle, extra = '') =>
-  `<div class="saludo"><span class="cara" aria-hidden="true">${cara}</span><div><h1>${esc(nombre)}</h1><p>${esc(detalle)}</p></div></div>${extra}`;
+const cabecera = (cara, nombre, detalle) =>
+  `<div class="saludo"><span class="cara" aria-hidden="true">${cara}</span><div><h1>${esc(nombre)}</h1><p>${esc(detalle)}</p></div></div>
+   <button class="suave" data-salir>Cerrar sesión</button>`;
 
 function plazo(f) {
   const hoy = new Date().setHours(0, 0, 0, 0), dias = Math.round((new Date(f) - hoy) / 864e5);
@@ -102,17 +97,16 @@ function recorrido(p, historial) {
 /* ---------- Pantallas: devuelven la banda y el contenido ---------- */
 const VISTAS = {
   async estudiante() {
-    const d = await pedir('estudiante/' + elegido.estudiante), yo = persona(elegido.estudiante);
+    const d = await pedir('estudiante');
     const mia = o => d.postulaciones.find(p => p.OfertaId === o.OfertaId);
     const paraMi = d.ofertas.filter(o => requisitos(o, yo).every(r => r[0]));
     const lista = vista.ofertas === 'mias' ? paraMi : d.ofertas;
     return [
-      cabecera(esc(iniciales(yo.Nombre)), `Hola, ${yo.Nombre.split(' ')[0]}`, `${yo.Carrera}, ${nivel(yo)}`,
-        selector(['estudiante', 'egresado'], p => `${p.Nombre} · ${nivel(p)}${p.TieneCv ? '' : ' · sin CV'}`, true)),
+      cabecera(esc(iniciales(yo.Nombre)), `Hola, ${yo.Nombre.split(' ')[0]}`, `${yo.Carrera}, ${nivel(yo)}`),
       `<section>${titulo('Ofertas abiertas', 'Los requisitos te orientan, pero quien decide es la base de datos.',
           segmento('ofertas', vista.ofertas, [['todas', `Todas (${d.ofertas.length})`], ['mias', `Cumplo (${paraMi.length})`]]))}
         ${lista.length ? `<ul class="tarjetas">${lista.map(o => tarjetaOferta(o, yo, mia(o))).join('')}</ul>`
-          : vacio(d.ofertas.length ? 'Ninguna oferta abierta coincide con tu perfil. Mira «Todas».' : 'No hay ofertas abiertas. Pulsa «Restaurar datos» para volver a los datos iniciales.')}</section>
+          : vacio(d.ofertas.length ? 'Ninguna oferta abierta coincide con tu perfil. Mira «Todas».' : 'No hay ofertas abiertas. Para volver a los datos iniciales, cierra la sesión y pulsa «Restaurar datos».')}</section>
       <section>${titulo('Mis postulaciones')}${d.postulaciones.length ? `<ul class="tarjetas">${d.postulaciones.map(p => `
         <li class="tarjeta" data-fila="p${p.PostulacionId}">${logo(p.Empresa)}<div><h3>${esc(p.Titulo)}</h3><p>${esc(p.Empresa)}</p></div>
           <div class="lado">${ABIERTOS.includes(p.Estado) ? `<button class="suave" data-hacer="retirar" data-id="${p.PostulacionId}">Retirar</button>` : estado(p.Estado)}</div>
@@ -121,7 +115,7 @@ const VISTAS = {
   },
 
   async docente() {
-    const d = await pedir('docente'), yo = persona(elegido.docente);
+    const d = await pedir('docente');
     return [
       cabecera(esc(iniciales(yo.Nombre)), `Hola, ${yo.Nombre.split(' ')[0]}`, 'Docente: consulta ofertas y el directorio'),
       `<section>${titulo('Ofertas abiertas', 'Un docente puede verlas, pero no postular. Inténtalo y mira qué responde la base.')}
@@ -132,14 +126,13 @@ const VISTAS = {
   },
 
   async empresa() {
-    const d = await pedir('empresa/' + elegido.empresa), e = d.empresa ?? {};
-    const cambiar = selector(['empresa'], p => `${p.Empresa} · ${p.Nombre}`);
+    const d = await pedir('empresa'), e = d.empresa ?? {};
     const banda = cabecera(esc(iniciales(e.Empresa ?? 'E')), e.Empresa ?? 'Empresa',
-      `${ESTADO[e.Estado]}. ${plural(e.PracticantesHistoricos ?? 0, 'persona aceptada', 'personas aceptadas')} hasta hoy`, cambiar);
-    const o = d.ofertas.find(x => x.OfertaId === vista.oferta[elegido.empresa]) ?? d.ofertas[0];
+      `${yo.Nombre}. ${ESTADO[e.Estado] ?? 'Sin empresa'}, ${plural(e.PracticantesHistoricos ?? 0, 'persona aceptada', 'personas aceptadas')} hasta hoy`);
+    const o = d.ofertas.find(x => x.OfertaId === vista.oferta) ?? d.ofertas[0];
     if (!o) return [banda, `<section>${titulo('Postulantes')}${vacio('Esta empresa todavía no tiene ofertas.')}</section>` + avisos(d.avisos)];
 
-    vista.oferta[elegido.empresa] = o.OfertaId; // al cerrarse una oferta cambia el orden: no saltar a otra
+    vista.oferta = o.OfertaId; // al cerrarse una oferta cambia el orden: no saltar a otra
     const de = est => d.postulantes.filter(p => p.OfertaId === o.OfertaId && p.Estado === est);
     const SIGUIENTE = { postulado: 'revision', revision: 'entrevista', entrevista: 'aceptado' };
     const MOVER = { revision: 'Pasar a revisión', entrevista: 'Citar a entrevista', aceptado: 'Aceptar', rechazado: 'Rechazar' };
@@ -186,7 +179,7 @@ const VISTAS = {
       empresas: () => tabla(['Cuándo', 'Empresa', 'Cambio', 'Nota', 'Usuario'], d.empresas.map(h => [hora(h.FechaHora), esc(h.Empresa), cambio(h), esc(h.Nota), quien(h)]))
     };
     return [
-      cabecera(icono('auditor'), 'Auditoría', 'Auditor: solo puede leer lo que pasó'),
+      cabecera(icono('auditor'), 'Auditoría', `${yo.Nombre}, auditor: solo puede leer lo que pasó`),
       `<section class="caja">${titulo('¿Se puede borrar el historial?', 'Hay dos barreras: al auditor lo frena su permiso; al dueño de la base, un trigger INSTEAD OF.')}
         <div class="botones"><button class="peligro" data-hacer="alterar" data-rol="auditor" data-id="${ultimo}">Borrar como auditor</button>
         <button class="peligro" data-hacer="alterar" data-rol="dueno" data-id="${ultimo}">Borrar como dueño de la base</button></div></section>
@@ -201,7 +194,7 @@ const VISTAS = {
     const suma = c => d.carreras.reduce((n, f) => n + f[c], 0), total = suma('Postularon'), aceptados = suma('Aceptados');
     const barras = (filas, nombre, valor, texto, ayuda) => {
       const max = Math.max(...filas.map(valor), 1);
-      return `<div class="barras">${filas.map(f => `<span>${nombre(f)}</span><div title="${esc(ayuda(f))}"><i style="width:${valor(f) / max * 62}%"></i><b>${texto(f)}</b></div>`).join('')}</div>`;
+      return `<div class="barras">${filas.map(f => `<span>${nombre(f)}</span><div title="${esc(ayuda(f))}"><i style="width:${valor(f) / max * 54}%"></i><b>${texto(f)}</b></div>`).join('')}</div>`;
     };
     const paso = f => f.Cambio.split(' → ').map(e => ESTADO[e] ?? e).join(' → ');
     const maxMes = Math.max(...d.meses.map(m => m.Postulaciones), 1), maxCarrera = Math.max(...d.carreras.map(c => c.Postularon), 1);
@@ -229,7 +222,7 @@ const VISTAS = {
 
   async permisos() {
     const d = await pedir('permisos', {});
-    const [f, c] = (vista.celda ?? '5-3').split('-').map(Number), sel = d[f].celdas[c], rol = r => PANTALLAS.find(p => p[0] === r)[1];
+    const [f, c] = (vista.celda ?? '5-3').split('-').map(Number), sel = d[f].celdas[c], rol = r => ROL[r];
     return [
       cabecera(icono('permisos'), 'Permisos por rol', 'Cada celda acaba de probarse en SQL Server con ese rol'),
       `<section>${titulo('Qué puede hacer cada rol', 'Pulsa una celda para ver qué respondió la base.', '<button class="suave" data-hacer="repetir">Probar otra vez</button>')}
@@ -284,8 +277,10 @@ function panelInicial() {
   operaciones = [];
   $('#anteriores').innerHTML = '';
   $('#aviso').hidden = true;
-  $('#operacion').innerHTML = `<p>Haz una operación y aquí verás qué ocurrió por dentro.</p>
-    <ul class="guia" style="margin-top:10px"><li>COMMIT: se guardó todo.</li><li>ROLLBACK: se rompió una regla y no se guardó nada.</li><li>Permiso denegado: el rol no puede hacerlo.</li></ul>`;
+  const rol = yo?.Rol === 'egresado' ? 'estudiante' : yo?.Rol;
+  $('#operacion').innerHTML = `<p>Entraste como ${esc(ROL[yo?.Rol]?.toLowerCase())}. Para la base eres <code>demo_${esc(rol)}</code>, con los permisos de <code>rol_${esc(rol)}</code>.</p>
+    <h3>Al hacer una operación verás</h3>
+    <ul class="guia"><li>COMMIT: se guardó todo.</li><li>ROLLBACK: se rompió una regla y no se guardó nada.</li><li>Permiso denegado: el rol no puede hacerlo.</li></ul>`;
 }
 
 /* ---------- Servidor ---------- */
@@ -293,18 +288,23 @@ async function pedir(ruta, cuerpo) {
   const r = await fetch('/api/' + ruta, cuerpo === undefined ? {} :
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
   const datos = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(datos?.error ?? `El servidor respondió ${r.status}`);
+  if (!r.ok) {
+    const e = new Error(datos?.error ?? `El servidor respondió ${r.status}`);
+    e.sinSesion = r.status === 401;
+    throw e;
+  }
   return datos;
 }
 
 async function operar(ruta, cuerpo, nombre, marca) {
-  $$('#vista button, #vista select, #persona').forEach(b => { b.disabled = true; });
+  $$('#vista button, #vista select, [data-salir]').forEach(b => { b.disabled = true; });
   $('#progreso').hidden = false;
   try {
     const o = await pedir(ruta, cuerpo);
     operaciones = [{ o, nombre }, ...operaciones].slice(0, 6);
     mostrarOperacion(0, true);
     await dibujar();
+    $$('[data-salir]').forEach(b => { b.disabled = false; });
     if (marca) $(`[data-fila="${marca}"]`)?.classList.add(o.resultado === 'commit' ? 'cambio' : 'rebote');
   } catch (e) { fallo(e); }
   $('#progreso').hidden = true;
@@ -330,22 +330,21 @@ async function pedirMotivo(t) {
 async function mover(id, est) {
   const nombre = $(`[data-fila="p${id}"] strong`)?.textContent ?? 'postulante';
   const nota = est === 'rechazado' ? await pedirMotivo(`Rechazar a ${nombre}`) : '';
-  if (nota !== null) await operar('cambiar-estado', { actorId: elegido.empresa, objetivoId: id, estado: est, nota }, `Pasar a «${ESTADO[est]}»`, 'p' + id);
+  if (nota !== null) await operar('cambiar-estado', { objetivoId: id, estado: est, nota }, `Pasar a «${ESTADO[est]}»`, 'p' + id);
 }
 
 /* ---------- Dibujar ---------- */
 function fallo(e) {
+  if (e.sinSesion) return mostrarEntrada(e.message);
   $('#vista').innerHTML = `<section class="caja">${titulo('No se pudo leer la base', esc(e.message))}
-    <p style="margin-bottom:16px">Comprueba que el servicio de SQL Server esté iniciado. Si la base no existe o le faltan procedimientos, pulsa «Restaurar datos».</p>
+    <p style="margin-bottom:16px">Comprueba que el servicio de SQL Server esté iniciado. Si la base no existe o le faltan procedimientos, cierra la sesión y pulsa «Restaurar datos».</p>
     <button data-hacer="reintentar">Reintentar</button></section>`;
 }
 
 async function dibujar(entrada) {
   const mio = ++turno;
-  const enlace = ([id, t]) => `<a href="#${id}" ${id === pantalla ? 'aria-current="page"' : ''}>${icono(id)}${t}</a>`;
-  $('#navegacion').innerHTML = `<span>Entrar como</span>${PANTALLAS.slice(0, 5).map(enlace).join('')}<span>Ver</span>${PANTALLAS.slice(5).map(enlace).join('')}`;
-  document.title = `${PANTALLAS.find(p => p[0] === pantalla)[1]} | TalentoMDD`;
-  if (!personas.length) return;
+  $('#navegacion').innerHTML = VE[yo.Rol].map(id => `<a href="#${id}" ${id === pantalla ? 'aria-current="page"' : ''}>${icono(id)}${PANTALLAS[id]}</a>`).join('');
+  document.title = `${PANTALLAS[pantalla]} | TalentoMDD`;
   if (entrada) $('#progreso').hidden = false;
   try {
     const [banda, html] = await VISTAS[pantalla]();
@@ -357,37 +356,99 @@ async function dibujar(entrada) {
   if (entrada && mio === turno) $('#progreso').hidden = true;
 }
 
+/* ---------- Entrar y salir ---------- */
+function mostrarEntrada(mensaje, bien) {
+  yo = null;
+  turno++;
+  document.body.className = 'fuera';
+  document.title = 'Entrar | TalentoMDD';
+  $('#entrada').hidden = false;
+  $('#progreso').hidden = true;
+  // No queda en la página nada de la persona anterior
+  ['#navegacion', '#cabecera', '#vista', '#operacion', '#anteriores'].forEach(s => { $(s).innerHTML = ''; });
+  $('#aviso').hidden = true;
+  operaciones = [];
+  $('#clave').value = '';
+  const e = $('#error');
+  e.hidden = !mensaje;
+  e.className = bien ? 'bien' : '';
+  e.textContent = mensaje ?? '';
+}
+
+async function mostrarApp(cuenta) {
+  yo = cuenta;
+  Object.assign(vista, { ofertas: 'todas', registro: 'postulaciones', oferta: 0, celda: null });
+  document.body.className = '';
+  $('#entrada').hidden = true;
+  $('#clave').value = '';
+  pantalla = leerRuta();
+  history.replaceState(null, '', '#' + pantalla);
+  scrollTo(0, 0);
+  panelInicial();
+  await dibujar(true);
+}
+
+async function entrar(correo, clave) {
+  const botones = $$('#entrada button');
+  botones.forEach(b => { b.disabled = true; });
+  $('#progreso').hidden = false;
+  try { await mostrarApp(await pedir('entrar', { correo, clave })); }
+  catch (e) { mostrarEntrada(e.message); $('#clave').focus(); }
+  $('#progreso').hidden = true;
+  botones.forEach(b => { b.disabled = false; });
+}
+
+async function salir() {
+  try { await pedir('salir', {}); } catch (e) { return fallo(e); }
+  history.replaceState(null, '', location.pathname); // la siguiente persona empieza en su pantalla principal
+  mostrarEntrada();
+  $('#correo').focus();
+}
+
 async function iniciar() {
   const c = $('#conexion');
   try {
     const s = await pedir('estado');
-    if (!s.datos.Lista) throw new Error('A la base le faltan los procedimientos de la interfaz (sql/10_procedimientos_consulta.sql).');
-    personas = await pedir('personas');
-    const primero = f => personas.find(f)?.UsuarioId;
-    elegido = {
-      estudiante: primero(p => p.Rol === 'egresado' && p.TieneCv && p.Carrera.startsWith('Contab')) ?? primero(p => p.Rol === 'estudiante'),
-      empresa: primero(p => p.Rol === 'empresa' && p.Empresa.startsWith('Castañas')) ?? primero(p => p.Rol === 'empresa'),
-      docente: primero(p => p.Rol === 'docente'),
-      admin: primero(p => p.Rol === 'admin')
-    };
-    c.textContent = `Conectada a ${s.baseDatos}`;
+    if (!s.datos.Lista) throw new Error('A la base le falta el inicio de sesión. Pulsa «Restaurar datos» para crearla de nuevo.');
+    c.textContent = $('.base').textContent = `Conectada a ${s.baseDatos}`;
     c.className = 'si';
-    await dibujar(true);
+    const { cuenta } = await pedir('sesion');
+    if (cuenta) await mostrarApp(cuenta); else mostrarEntrada();
   } catch (e) {
     c.textContent = 'Sin conexión con la base';
     c.className = 'no';
-    await dibujar();
-    fallo(e);
+    mostrarEntrada(e.message);
   }
+}
+
+async function mostrarCuentas() {
+  const cuentas = await pedir('cuentas').catch(() => []);
+  const ICONO = { Egresado: 'estudiante', Administrador: 'admin' };
+  $('#pruebas').hidden = !cuentas.length;
+  $('#cuentas').innerHTML = cuentas.map((x, i) =>
+    `<button type="button" data-cuenta="${i}">${icono(ICONO[x.rol] ?? x.rol.toLowerCase())}<span>${esc(x.rol)}</span><small>${esc(x.nombre)}</small><small>${esc(x.detalle)}</small></button>`).join('');
+  $('#cuentas').onclick = e => {
+    const x = cuentas[e.target.closest('[data-cuenta]')?.dataset.cuenta];
+    if (x) { $('#correo').value = x.correo; entrar(x.correo, x.clave); }
+  };
 }
 
 /* ---------- Eventos ---------- */
 function leerRuta() {
   const id = location.hash.slice(1);
-  return PANTALLAS.some(p => p[0] === id) ? id : 'estudiante';
+  return VE[yo.Rol].includes(id) ? id : VE[yo.Rol][0];
 }
-addEventListener('hashchange', () => { pantalla = leerRuta(); scrollTo(0, 0); dibujar(true); });
+addEventListener('hashchange', () => { if (!yo) return; pantalla = leerRuta(); scrollTo(0, 0); dibujar(true); });
 
+// Si en otra pestaña entró otra persona, esta se actualiza
+addEventListener('focus', async () => {
+  if (!yo) return;
+  const s = await pedir('sesion').catch(() => null);
+  if (s && yo && s.cuenta?.UsuarioId !== yo.UsuarioId) iniciar();
+});
+
+$('#formulario').addEventListener('submit', e => { e.preventDefault(); entrar($('#correo').value, $('#clave').value); });
+$('#cabecera').addEventListener('click', e => { if (e.target.closest('[data-salir]')) salir(); });
 $('[data-salto]').addEventListener('click', e => { e.preventDefault(); $('#vista').focus(); });
 $('#aviso').addEventListener('click', () => { $('#panel').scrollIntoView({ block: 'start' }); $('#aviso').hidden = true; });
 $('#panel').addEventListener('click', e => {
@@ -396,8 +457,7 @@ $('#panel').addEventListener('click', e => {
 });
 
 document.addEventListener('change', e => {
-  if (e.target.id === 'persona') { elegido[pantalla] = Number(e.target.value); dibujar(true); }
-  else if (e.target.dataset.mover && e.target.value) {
+  if (e.target.dataset.mover && e.target.value) {
     const est = e.target.value;
     e.target.value = '';
     mover(Number(e.target.dataset.mover), est);
@@ -415,16 +475,16 @@ $('#vista').addEventListener('click', async e => {
   if (!b) return;
   const id = Number(b.dataset.id), est = b.dataset.estado;
   switch (b.dataset.hacer) {
-    case 'postular': return operar('postular', { actorId: elegido[pantalla], objetivoId: id, rol: pantalla }, 'Postular');
-    case 'retirar': return operar('retirar', { actorId: elegido.estudiante, objetivoId: id }, 'Retirar postulación', 'p' + id);
+    case 'postular': return operar('postular', { objetivoId: id }, 'Postular');
+    case 'retirar': return operar('retirar', { objetivoId: id }, 'Retirar postulación', 'p' + id);
     case 'verificar': {
       const nota = est === 'rechazada' ? await pedirMotivo('Rechazar empresa') : '';
-      if (nota !== null) operar('verificar', { actorId: elegido.admin, objetivoId: id, estado: est, nota }, est === 'verificada' ? 'Verificar empresa' : 'Rechazar empresa', 'e' + id);
+      if (nota !== null) operar('verificar', { objetivoId: id, estado: est, nota }, est === 'verificada' ? 'Verificar empresa' : 'Rechazar empresa', 'e' + id);
       return;
     }
     case 'alterar': return operar('alterar-auditoria', { objetivoId: id, rol: b.dataset.rol }, 'Borrar historial');
     case 'elegir': vista[b.dataset.grupo] = b.dataset.valor; return dibujar();
-    case 'oferta': vista.oferta[elegido.empresa] = id; return dibujar();
+    case 'oferta': vista.oferta = id; return dibujar();
     case 'celda': vista.celda = b.dataset.valor; return dibujar();
     case 'repetir': return dibujar(true);
     case 'reintentar': return iniciar();
@@ -465,13 +525,15 @@ $('#restaurar').addEventListener('click', async e => {
   b.disabled = true;
   b.textContent = 'Restaurando…';
   $('#progreso').hidden = false;
-  try { await pedir('restaurar', {}); panelInicial(); vista.oferta = {}; await iniciar(); }
-  catch (x) { fallo(x); }
+  try {
+    await pedir('restaurar', {});
+    await iniciar();
+    mostrarEntrada('Datos restaurados. Ya puedes entrar.', true);
+  } catch (x) { mostrarEntrada(x.message); }
   $('#progreso').hidden = true;
   b.disabled = false;
   b.textContent = 'Restaurar datos';
 });
 
-pantalla = leerRuta();
-panelInicial();
+mostrarCuentas();
 iniciar();

@@ -1,7 +1,7 @@
 # Fase 2 · Matriz de reglas de negocio y operaciones ACID
 
 **Scripts:** `sql/04_triggers_auditoria.sql`, `sql/05_procedimientos_acid.sql`
-**Pruebas:** `sql/08_pruebas.sql` (51 pruebas, todas correctas)
+**Pruebas:** `sql/08_pruebas.sql` (56 pruebas, todas correctas)
 
 ## 1. Las tres operaciones más críticas
 

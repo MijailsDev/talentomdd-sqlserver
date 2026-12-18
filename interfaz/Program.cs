@@ -1,9 +1,27 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Data.SqlClient;
 using TalentoMDD.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<Base>();
 // Los nombres de columna llegan al navegador igual que en la base
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.DictionaryKeyPolicy = null);
+
+// La sesión va en una cookie cifrada que JavaScript no puede leer
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
+{
+    o.Cookie.Name = "sesion_" + (builder.Configuration["BaseDatos"] ?? "TalentoMDD");
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SameSite = SameSiteMode.Strict;
+    o.ExpireTimeSpan = TimeSpan.FromHours(2);
+    o.Events.OnRedirectToLogin = c => Responder(c.HttpContext, 401, "Tu sesión terminó. Vuelve a entrar.");
+    o.Events.OnRedirectToAccessDenied = c => Responder(c.HttpContext, 403, "Tu cuenta no tiene acceso a esta pantalla.");
+});
+// Todo pide sesión, salvo lo marcado con AllowAnonymous
+builder.Services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var app = builder.Build();
 
 // Cualquier error se muestra como mensaje, no como página rota
@@ -12,8 +30,7 @@ app.Use(async (ctx, siguiente) =>
     try { await siguiente(); }
     catch (Exception ex) when (!ctx.Response.HasStarted && ex is not BadHttpRequestException)
     {
-        ctx.Response.StatusCode = 500;
-        await ctx.Response.WriteAsJsonAsync(new { error = ex.Message });
+        await Responder(ctx, 500, ex.Message);
     }
 });
 app.UseDefaultFiles();
@@ -21,6 +38,8 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache"
 });
+app.UseAuthentication();
+app.UseAuthorization();
 
 const string Ofertas = """
     SELECT v.OfertaId, v.Empresa, v.Tipo, v.Titulo, v.Modalidad, v.CicloMinimo, v.SoloEgresados, v.Pago, v.Vacantes, v.FechaLimite,
@@ -29,37 +48,60 @@ const string Ofertas = """
     FROM Bolsa.vOfertaPublica AS v ORDER BY v.Destacada DESC, v.FechaLimite, v.OfertaId;
     """;
 
+/* ---------- Sesión ---------- */
+
+// La contraseña se comprueba dentro de SQL Server, con un usuario que solo puede hacer eso
+app.MapPost("/api/entrar", async (Entrada e, Base bd, HttpContext ctx) =>
+{
+    Dictionary<string, object?> cuenta;
+    try
+    {
+        cuenta = (await bd.ConsultarAsync("demo_acceso", "EXEC Academico.usp_IniciarSesion @correo, @clave;",
+            ("correo", e.Correo?.Trim()), ("clave", e.Clave)))[0][0];
+    }
+    catch (SqlException ex) when (ex.Number is 50401 or 50402) { return Results.Json(new { error = ex.Message }, statusCode: 401); }
+
+    var identidad = new ClaimsIdentity(
+        [new(ClaimTypes.NameIdentifier, cuenta["UsuarioId"]!.ToString()!), new(ClaimTypes.Role, (string)cuenta["Rol"]!)],
+        CookieAuthenticationDefaults.AuthenticationScheme);
+    await ctx.SignInAsync(new ClaimsPrincipal(identidad));
+    return Results.Json(cuenta);
+}).AllowAnonymous();
+
+app.MapPost("/api/salir", async (Entrada _, HttpContext ctx) => { await ctx.SignOutAsync(); return new { ok = true }; }).AllowAnonymous();
+
+// Quién está dentro. Si la cuenta ya no existe, se desactivó o cambió de rol, la sesión se cierra
+app.MapGet("/api/sesion", async (Base bd, HttpContext ctx) =>
+{
+    if (ctx.User.Identity?.IsAuthenticated != true) return Results.Json(new { cuenta = (object?)null });
+    var cuenta = (await bd.ConsultarAsync("demo_acceso", "EXEC Academico.usp_MiCuenta @id;", ("id", Yo(ctx.User))))[0].FirstOrDefault();
+    if (cuenta is null || !ctx.User.IsInRole((string)cuenta["Rol"]!)) { await ctx.SignOutAsync(); cuenta = null; }
+    return Results.Json(new { cuenta });
+}).AllowAnonymous();
+
+// Cuentas ficticias para la demostración: salen de appsettings.json y, si se borran de ahí, no se muestran
+app.MapGet("/api/cuentas", (IConfiguration config) => config.GetSection("CuentasDePrueba").Get<CuentaDePrueba[]>() ?? []).AllowAnonymous();
+
 /* ---------- Lecturas: cada pantalla usa los permisos de su rol ---------- */
 
 app.MapGet("/api/estado", async (Base bd) =>
 {
     var t = await bd.ConsultarAsync(null, """
-        SELECT IIF(OBJECT_ID(N'Bolsa.usp_PostulantesDeEmpresa') IS NULL, 0, 1) AS Lista,
+        SELECT IIF(OBJECT_ID(N'Bolsa.usp_PostulantesDeEmpresa') IS NULL OR OBJECT_ID(N'Academico.usp_IniciarSesion') IS NULL, 0, 1) AS Lista,
                (SELECT COUNT(*) FROM Bolsa.Postulacion) AS Postulaciones,
                (SELECT COUNT(*) FROM Auditoria.PostulacionHistorial) AS Historial;
         """);
     return new { servidor = bd.Servidor, baseDatos = bd.Nombre, datos = t[0][0] };
-});
+}).AllowAnonymous();
 
-// Lista de personas para elegir con quién se entra (reemplaza a la pantalla de inicio de sesión)
-app.MapGet("/api/personas", async (Base bd) => (await bd.ConsultarAsync(null, """
-    SELECT u.UsuarioId, u.Rol, CONCAT(u.Nombres, N' ', u.Apellidos) AS Nombre, c.Nombre AS Carrera, u.Ciclo,
-           IIF(u.CvRuta IS NULL, 0, 1) AS TieneCv, e.NombreCorto AS Empresa
-    FROM Academico.Usuario AS u
-    LEFT JOIN Academico.Carrera AS c ON c.CarreraId = u.CarreraId
-    LEFT JOIN Bolsa.Empresa AS e ON e.PropietarioId = u.UsuarioId
-    WHERE u.Activo = 1 AND (u.Rol <> 'empresa' OR e.EmpresaId IS NOT NULL)
-      AND (u.Rol <> 'admin' OR u.Correo = N'empleabilidad.prueba@unamad.edu.pe')
-    ORDER BY c.Nombre, u.Nombres, u.Apellidos, u.UsuarioId;
-    """))[0]);
-
-app.MapGet("/api/estudiante/{id:int}", async (int id, Base bd) =>
+app.MapGet("/api/estudiante", async (ClaimsPrincipal quien, Base bd) =>
 {
+    var id = Yo(quien);
     var ofertas = await bd.ConsultarAsync("demo_estudiante", Ofertas);
     var mias = await bd.ConsultarAsync("demo_estudiante", "EXEC Bolsa.usp_MisPostulaciones @id;", ("id", id));
     var avisos = await bd.ConsultarAsync("demo_estudiante", "EXEC Bolsa.usp_MisNotificaciones @id;", ("id", id));
     return new { ofertas = ofertas[0], postulaciones = mias[0], historial = mias[1], avisos = avisos[0] };
-});
+}).RequireAuthorization(Solo("estudiante", "egresado"));
 
 app.MapGet("/api/docente", async (Base bd) => new
 {
@@ -68,14 +110,15 @@ app.MapGet("/api/docente", async (Base bd) => new
         SELECT CONCAT(Nombres, N' ', Apellidos) AS Nombre, Rol, Carrera, Ciclo, Correo
         FROM Academico.vDirectorio WHERE Rol <> 'docente' ORDER BY Carrera, Nombres, Apellidos;
         """))[0]
-});
+}).RequireAuthorization(Solo("docente"));
 
-app.MapGet("/api/empresa/{id:int}", async (int id, Base bd) =>
+app.MapGet("/api/empresa", async (ClaimsPrincipal quien, Base bd) =>
 {
+    var id = Yo(quien);
     var t = await bd.ConsultarAsync("demo_empresa", "EXEC Bolsa.usp_PostulantesDeEmpresa @id;", ("id", id));
     var avisos = await bd.ConsultarAsync("demo_empresa", "EXEC Bolsa.usp_MisNotificaciones @id;", ("id", id));
     return new { empresa = t[0].FirstOrDefault(), ofertas = t[1], postulantes = t[2], avisos = avisos[0] };
-});
+}).RequireAuthorization(Solo("empresa"));
 
 app.MapGet("/api/admin", async (Base bd) => (await bd.ConsultarAsync("demo_admin", """
     SELECT e.EmpresaId, e.NombreCorto, e.RazonSocial, e.Ruc, CAST(Bolsa.fn_RucValido(e.Ruc) AS INT) AS RucValido,
@@ -83,7 +126,7 @@ app.MapGet("/api/admin", async (Base bd) => (await bd.ConsultarAsync("demo_admin
            (SELECT COUNT(*) FROM Bolsa.Oferta AS o WHERE o.EmpresaId = e.EmpresaId AND o.Activa = 1) AS OfertasActivas
     FROM Bolsa.Empresa AS e
     ORDER BY CASE e.Estado WHEN 'pendiente' THEN 1 WHEN 'rechazada' THEN 2 ELSE 3 END, e.EmpresaId;
-    """))[0]);
+    """))[0]).RequireAuthorization(Solo("admin"));
 
 app.MapGet("/api/auditoria", async (Base bd) =>
 {
@@ -99,7 +142,7 @@ app.MapGet("/api/auditoria", async (Base bd) =>
         FROM Auditoria.ErrorTransaccion ORDER BY ErrorId DESC;
         """);
     return new { postulaciones = t[0], empresas = t[1], errores = t[2] };
-});
+}).RequireAuthorization(Solo("auditor"));
 
 app.MapGet("/api/reportes", async (Base bd) =>
 {
@@ -152,40 +195,40 @@ app.MapGet("/api/reportes", async (Base bd) =>
         GROUP BY Previo, EstadoNuevo ORDER BY Dias DESC;
         """);
     return new { empresas = t[0], meses = t[1], carreras = t[2], tiempos = t[3] };
-});
+}).RequireAuthorization(Solo("admin"));
 
 /* ---------- Operaciones: llaman a los procedimientos almacenados ---------- */
 
-app.MapPost("/api/postular", async (Accion a, Base bd) =>
+app.MapPost("/api/postular", async (Accion a, ClaimsPrincipal quien, Base bd) =>
 {
     // El docente también puede intentarlo: SQL Server lo detiene con su DENY EXECUTE
-    var usuario = a.Rol == "docente" ? "demo_docente" : "demo_estudiante";
+    var usuario = quien.IsInRole("docente") ? "demo_docente" : "demo_estudiante";
     return await bd.OperarAsync(usuario, "EXEC Bolsa.usp_Postular @EstudianteId = @actor, @OfertaId = @objetivo;",
-        $"EXEC Bolsa.usp_Postular\n     @EstudianteId = {a.ActorId},\n     @OfertaId = {a.ObjetivoId};",
-        ("actor", a.ActorId), ("objetivo", a.ObjetivoId));
-});
+        $"EXEC Bolsa.usp_Postular\n     @EstudianteId = {Yo(quien)},\n     @OfertaId = {a.ObjetivoId};",
+        ("actor", Yo(quien)), ("objetivo", a.ObjetivoId));
+}).RequireAuthorization(Solo("estudiante", "egresado", "docente"));
 
-app.MapPost("/api/retirar", (Accion a, Base bd) => bd.OperarAsync("demo_estudiante",
+app.MapPost("/api/retirar", (Accion a, ClaimsPrincipal quien, Base bd) => bd.OperarAsync("demo_estudiante",
     "EXEC Bolsa.usp_RetirarPostulacion @EstudianteId = @actor, @PostulacionId = @objetivo;",
-    $"EXEC Bolsa.usp_RetirarPostulacion\n     @EstudianteId = {a.ActorId},\n     @PostulacionId = {a.ObjetivoId};",
-    ("actor", a.ActorId), ("objetivo", a.ObjetivoId)));
+    $"EXEC Bolsa.usp_RetirarPostulacion\n     @EstudianteId = {Yo(quien)},\n     @PostulacionId = {a.ObjetivoId};",
+    ("actor", Yo(quien)), ("objetivo", a.ObjetivoId))).RequireAuthorization(Solo("estudiante", "egresado"));
 
-app.MapPost("/api/cambiar-estado", (Accion a, Base bd) => bd.OperarAsync("demo_empresa",
+app.MapPost("/api/cambiar-estado", (Accion a, ClaimsPrincipal quien, Base bd) => bd.OperarAsync("demo_empresa",
     "EXEC Bolsa.usp_CambiarEstadoPostulacion @ActorId = @actor, @PostulacionId = @objetivo, @NuevoEstado = @estado, @Nota = @nota;",
-    $"EXEC Bolsa.usp_CambiarEstadoPostulacion\n     @ActorId = {a.ActorId},\n     @PostulacionId = {a.ObjetivoId},\n     @NuevoEstado = '{a.Estado}',\n     @Nota = {Texto(a.Nota)};",
-    ("actor", a.ActorId), ("objetivo", a.ObjetivoId), ("estado", a.Estado), ("nota", a.Nota)));
+    $"EXEC Bolsa.usp_CambiarEstadoPostulacion\n     @ActorId = {Yo(quien)},\n     @PostulacionId = {a.ObjetivoId},\n     @NuevoEstado = '{a.Estado}',\n     @Nota = {Texto(a.Nota)};",
+    ("actor", Yo(quien)), ("objetivo", a.ObjetivoId), ("estado", a.Estado), ("nota", a.Nota))).RequireAuthorization(Solo("empresa"));
 
-app.MapPost("/api/verificar", (Accion a, Base bd) => bd.OperarAsync("demo_admin",
+app.MapPost("/api/verificar", (Accion a, ClaimsPrincipal quien, Base bd) => bd.OperarAsync("demo_admin",
     "EXEC Bolsa.usp_VerificarEmpresa @AdminId = @actor, @EmpresaId = @objetivo, @NuevoEstado = @estado, @Nota = @nota;",
-    $"EXEC Bolsa.usp_VerificarEmpresa\n     @AdminId = {a.ActorId},\n     @EmpresaId = {a.ObjetivoId},\n     @NuevoEstado = '{a.Estado}',\n     @Nota = {Texto(a.Nota)};",
-    ("actor", a.ActorId), ("objetivo", a.ObjetivoId), ("estado", a.Estado), ("nota", a.Nota)));
+    $"EXEC Bolsa.usp_VerificarEmpresa\n     @AdminId = {Yo(quien)},\n     @EmpresaId = {a.ObjetivoId},\n     @NuevoEstado = '{a.Estado}',\n     @Nota = {Texto(a.Nota)};",
+    ("actor", Yo(quien)), ("objetivo", a.ObjetivoId), ("estado", a.Estado), ("nota", a.Nota))).RequireAuthorization(Solo("admin"));
 
 // Dos barreras sobre la auditoría: el permiso (auditor) y el trigger INSTEAD OF (hasta el dueño de la base)
 app.MapPost("/api/alterar-auditoria", (Accion a, Base bd) =>
 {
     const string sql = "DELETE FROM Auditoria.PostulacionHistorial WHERE HistorialId = @objetivo;";
     return bd.OperarAsync(a.Rol == "dueno" ? null : "demo_auditor", sql, sql.Replace("@objetivo", a.ObjetivoId.ToString()), ("objetivo", a.ObjetivoId));
-});
+}).RequireAuthorization(Solo("auditor"));
 
 app.MapPost("/api/permisos", async (Accion _, Base bd) =>
 {
@@ -211,12 +254,28 @@ app.MapPost("/api/permisos", async (Accion _, Base bd) =>
         filas.Add(new { texto, sql, celdas });
     }
     return filas;
-});
+}).RequireAuthorization(Solo("admin", "auditor"));
 
-app.MapPost("/api/restaurar", async (Accion _, Base bd) => { await bd.RestaurarAsync(); return new { ok = true }; });
+// Herramienta de la demostración: no pide sesión porque también sirve cuando la base aún no existe
+app.MapPost("/api/restaurar", async (Accion _, Base bd, HttpContext ctx) =>
+{
+    await bd.RestaurarAsync();
+    await ctx.SignOutAsync();
+    return new { ok = true };
+}).AllowAnonymous();
 
 app.Run();
 
 static string Texto(string? s) => string.IsNullOrWhiteSpace(s) ? "NULL" : $"N'{s.Replace("'", "''")}'";
 
-record Accion(int ActorId = 0, int ObjetivoId = 0, string? Estado = null, string? Nota = null, string? Rol = null);
+static int Yo(ClaimsPrincipal quien) => int.Parse(quien.FindFirstValue(ClaimTypes.NameIdentifier)!);
+static Action<AuthorizationPolicyBuilder> Solo(params string[] roles) => p => p.RequireRole(roles);
+static Task Responder(HttpContext ctx, int codigo, string error)
+{
+    ctx.Response.StatusCode = codigo;
+    return ctx.Response.WriteAsJsonAsync(new { error });
+}
+
+record Accion(int ObjetivoId = 0, string? Estado = null, string? Nota = null, string? Rol = null);
+record Entrada(string? Correo = null, string? Clave = null);
+record CuentaDePrueba(string Rol, string Nombre, string Detalle, string Correo, string Clave);

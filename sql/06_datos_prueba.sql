@@ -42,11 +42,11 @@ INSERT INTO Academico.Habilidad (Nombre) VALUES
    Usuarios
    --------------------------------------------------------------------- */
 INSERT INTO Academico.Usuario (Rol, Nombres, Apellidos, Correo, ClaveHash, Titular) VALUES
-    ('admin',   N'Oficina de', N'Empleabilidad', N'empleabilidad.prueba@unamad.edu.pe', HASHBYTES('SHA2_256', N'demo-admin'), N'Oficina de Empleabilidad y Seguimiento al Egresado'),
-    ('docente', N'Rosa',       N'Quispe Huamán', N'rquispe.prueba@unamad.edu.pe',       HASHBYTES('SHA2_256', N'demo-docente'), N'Docente de la UNAMAD'),
-    ('empresa', N'Lucía',      N'Torres Vega',   N'rrhh@amazoniacodelab-prueba.pe',      HASHBYTES('SHA2_256', N'demo-empresa1'), N'Representante de empresa'),
-    ('empresa', N'Jorge',      N'Mamani Ccori',  N'gerencia@castanastambopata-prueba.pe', HASHBYTES('SHA2_256', N'demo-empresa2'), N'Representante de empresa'),
-    ('empresa', N'Patricia',   N'Rojas Salas',   N'admin@contadoresmdd-prueba.pe',       HASHBYTES('SHA2_256', N'demo-empresa3'), N'Representante de empresa');
+    ('admin',   N'Oficina de', N'Empleabilidad', N'empleabilidad.prueba@unamad.edu.pe', Academico.fn_ClaveHash(N'demo-admin', CRYPT_GEN_RANDOM(16)), N'Oficina de Empleabilidad y Seguimiento al Egresado'),
+    ('docente', N'Rosa',       N'Quispe Huamán', N'rquispe.prueba@unamad.edu.pe',       Academico.fn_ClaveHash(N'demo-docente', CRYPT_GEN_RANDOM(16)), N'Docente de la UNAMAD'),
+    ('empresa', N'Lucía',      N'Torres Vega',   N'rrhh@amazoniacodelab-prueba.pe',      Academico.fn_ClaveHash(N'demo-empresa1', CRYPT_GEN_RANDOM(16)), N'Representante de empresa'),
+    ('empresa', N'Jorge',      N'Mamani Ccori',  N'gerencia@castanastambopata-prueba.pe', Academico.fn_ClaveHash(N'demo-empresa2', CRYPT_GEN_RANDOM(16)), N'Representante de empresa'),
+    ('empresa', N'Patricia',   N'Rojas Salas',   N'admin@contadoresmdd-prueba.pe',       Academico.fn_ClaveHash(N'demo-empresa3', CRYPT_GEN_RANDOM(16)), N'Representante de empresa');
 
 -- 48 estudiantes y egresados (nombres de una lista de 24, apellidos combinados)
 WITH Nombres AS (
@@ -79,7 +79,7 @@ INSERT INTO Academico.Usuario (Rol, Nombres, Apellidos, Correo, ClaveHash, Codig
                                Ciclo, AnioEgreso, Titular, CvRuta, CvNombre, CreadoEn)
 SELECT d.Rol, d.Nombres, d.Apellidos,
        CONCAT(d.Codigo, N'@unamad.edu.pe'),
-       HASHBYTES('SHA2_256', CONCAT(N'demo-', d.Codigo)),
+       Academico.fn_ClaveHash(CONCAT(N'demo-', d.Codigo), CRYPT_GEN_RANDOM(16)),
        d.Codigo,
        CONCAT('9', RIGHT(CONCAT('00000000', (d.i * 7919381) % 100000000), 8)),
        c.CarreraId,
@@ -91,6 +91,10 @@ SELECT d.Rol, d.Nombres, d.Apellidos,
        DATEADD(DAY, -200 + d.i, @Hoy)
 FROM Datos AS d
 JOIN Carreras AS c ON c.k = d.i % 5;
+
+-- Cuenta de control interno: solo lee la auditoría
+INSERT INTO Academico.Usuario (Rol, Nombres, Apellidos, Correo, ClaveHash, Titular) VALUES
+    ('auditor', N'Elva', N'Salas Pinto', N'auditoria.prueba@unamad.edu.pe', Academico.fn_ClaveHash(N'demo-auditor', CRYPT_GEN_RANDOM(16)), N'Control interno');
 
 -- 3 habilidades por estudiante
 INSERT INTO Academico.UsuarioHabilidad (UsuarioId, HabilidadId)
